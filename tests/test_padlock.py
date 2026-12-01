@@ -4,7 +4,7 @@ import time
 import pytest
 from conftest import ORIGIN
 
-from daytree import auth, core
+from daytree import calendars, auth, core
 
 PASSWORD = "correct horse"
 LOCK_HASH = auth.hash_password(PASSWORD)
@@ -13,7 +13,7 @@ LOCK_HASH = auth.hash_password(PASSWORD)
 @pytest.fixture
 def lock_on(monkeypatch):
     monkeypatch.setattr(auth, "SETTINGS_LOCK", True)
-    core.settings.update(sources=[core.new_source("timetree", "Family", "fam123")], lock_hash=LOCK_HASH)
+    core.settings.update(sources=[calendars.new("timetree", "Family", "fam123")], lock_hash=LOCK_HASH)
 
 
 def unlock(client, password=PASSWORD):

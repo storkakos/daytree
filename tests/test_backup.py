@@ -5,7 +5,7 @@ import json
 import pytest
 from conftest import ORIGIN
 
-from daytree import backup, core, i18n
+from daytree import calendars, backup, core, i18n
 
 PASSWORD = "backup password"
 WASTE = ("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//t//EN\r\nBEGIN:VEVENT\r\nUID:1\r\nDTSTAMP:20260101T000000Z\r\n"
@@ -15,7 +15,7 @@ WASTE = ("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//t//EN\r\nBEGIN:VEVENT\r\nU
 @pytest.fixture
 def state():
     """An installation with credentials, a task and a waste calendar."""
-    core.settings.update(email="owner@example.com", password="TT-SECRET", sources=[core.new_source("timetree", "Family", "fam123")], greeting_name="Sam",
+    core.settings.update(email="owner@example.com", password="TT-SECRET", sources=[calendars.new("timetree", "Family", "fam123")], greeting_name="Sam",
                          tunnel_token="eyJTUNNELSECRET", weather_lat=54.3)
     core.write_encrypted(core.TASKS_FILE, [{"id": "a1", "title": "Buy milk", "done": False}])
     core.write_encrypted(core.WASTE_FILE, {"ics": WASTE})
@@ -127,7 +127,7 @@ def test_messages_are_translated():
 def test_restore_removes_calendars_missing_from_the_backup(client, state):
     from daytree import sync
     raw = download(client).data
-    core.settings["sources"].append(core.new_source("file", "Gone", "gone1"))
+    core.settings["sources"].append(calendars.new("file", "Gone", "gone1"))
     sync.save_calendar("gone1", "BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n")
     sync.state.setdefault("sources", {})["gone1"] = {"ok": True}
     assert core.calendar_file("gone1").exists()
@@ -137,13 +137,13 @@ def test_restore_removes_calendars_missing_from_the_backup(client, state):
 
 
 def test_restored_calendar_fields_of_the_wrong_type_fall_back():
-    source = core.new_source("url", "Feed", "feed1", url="https://example.com/a.ics")
+    source = calendars.new("url", "Feed", "feed1", url="https://example.com/a.ics")
     source.update(tag="yes", homepage=1, feed="no", color=5, token=7, interval_minutes="soon")
-    broken = core.new_source("file", "Broken", "bad id")
+    broken = calendars.new("file", "Broken", "bad id")
     new, dirty = core.normalize({"sources": [source, broken]})
     assert dirty
     assert [s["id"] for s in new["sources"]] == ["feed1"]
     got = new["sources"][0]
     assert got["tag"] is False and got["homepage"] is True and got["feed"] is True and got["color"] == ""
     assert isinstance(got["token"], str) and got["token"]
-    assert got["interval_minutes"] == core.clamp(core.URL_MINUTES)
+    assert got["interval_minutes"] == core.clamp(calendars.URL_MINUTES)

@@ -12,9 +12,9 @@ import requests
 from cryptography.fernet import InvalidToken
 from icalendar import Calendar
 
-from daytree import VERSION, notify, pages
+from daytree import VERSION, calendars, notify, pages
 from daytree.core import (CALENDAR_DIR, DATA, LEGACY_COLORS, LEGACY_ICS, STATE_FILE, calendar_file, effective_timezone,
-                          read_encrypted, settings, timetree_sources, write_encrypted)
+                          read_encrypted, settings, write_encrypted)
 
 MAX_SOURCE_BYTES = 5 * 1024 * 1024
 sources_lock = threading.Lock()  # one URL fetch at a time
@@ -57,17 +57,17 @@ def save_calendar(source_id, ics, colors=None):
 
 def prune_calendars():
     """Removes the files of calendars that are no longer selected."""
-    keep = {f"{s['id']}.enc" for s in settings["sources"]}
+    keep = {f"{s['id']}.enc" for s in calendars.all_calendars()}
     for path in CALENDAR_DIR.glob("*.enc") if CALENDAR_DIR.exists() else []:
         if path.name not in keep:
             path.unlink(missing_ok=True)
-    for source_id in set(state.get("sources", {})) - {s["id"] for s in settings["sources"]}:
+    for source_id in set(state.get("sources", {})) - {s["id"] for s in calendars.all_calendars()}:
         state["sources"].pop(source_id, None)
 
 
 def migrate_legacy():
     """Up to 0.26 the one calendar lay unencrypted in timetree.ics. It moves into its encrypted file."""
-    sources = timetree_sources()
+    sources = calendars.timetree()
     if LEGACY_ICS.exists() and sources and not calendar_file(sources[0]["id"]).exists():
         try:
             colors = json.loads(LEGACY_COLORS.read_text())
@@ -80,7 +80,7 @@ def migrate_legacy():
 
 def count_events():
     total = 0
-    for source in settings["sources"]:
+    for source in calendars.all_calendars():
         data = load_calendar(source["id"])
         try:
             total += sum(1 for c in Calendar.from_ical(data["ics"]).walk("VEVENT")) if data else 0
@@ -177,7 +177,7 @@ def run_sync():
     try:
         DATA.mkdir(parents=True, exist_ok=True)
         state["last_run"] = _now()
-        s, sources = settings, timetree_sources()
+        s, sources = settings, calendars.timetree()
         if not s["email"] or not s["password"] or not sources:
             state.update(ok=False, message="Please configure credentials and calendar under Settings")
             return
@@ -259,7 +259,7 @@ def refresh(source):
 def refresh_due(now=None):
     """Fetches every URL calendar whose interval has passed since its last attempt."""
     now = now or time.time()
-    for source in [s for s in settings["sources"] if s["kind"] == "url"]:
+    for source in calendars.subscribed():
         last = state.get("sources", {}).get(source["id"], {}).get("last_run", 0)
         if now >= last + source["interval_minutes"] * 60:
             refresh(source)
@@ -303,9 +303,9 @@ def occurrences(first, last, source_ids=None):
     """Events from first up to last, sorted, with every occurrence of recurring events. Without source_ids from
     the calendars shown on the homepage."""
     if source_ids is None:
-        sources = [s for s in settings["sources"] if s["homepage"]]
+        sources = calendars.homepage()
     else:
-        sources = [s for s in settings["sources"] if s["id"] in source_ids]
+        sources = [s for s in calendars.all_calendars() if s["id"] in source_ids]
     out = []
     for source in sources:
         out += _occurrences(source, first, last)

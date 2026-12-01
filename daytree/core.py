@@ -1,7 +1,6 @@
 """Storage: data paths, the encryption key, encrypted files, the settings and the time zone. No Flask in here."""
 import json
 import os
-import re
 import secrets
 import threading
 import time
@@ -9,6 +8,8 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from cryptography.fernet import Fernet, InvalidToken
+
+from daytree import calendars
 
 DATA = Path(os.environ.get("DATA_DIR", "/data"))
 KEY_FILE = Path(os.environ.get("SECRET_KEY_FILE", "/secrets/secret.key"))
@@ -74,7 +75,7 @@ DEFAULTS = {
     "email": "",
     "password": "",
     "calendars": [],            # [{"name": ..., "code": ...}] TimeTree offers, from the last login
-    "sources": [],              # the calendars Daytree syncs, shows and serves; see new_source()
+    "sources": [],              # the calendars Daytree syncs, shows and serves; see calendars.new()
     "interval_minutes": 180,
     "token": "",                # token embedded in the ICS URL
     "public_areas": [],         # subset of PUBLIC_AREAS for requests through the tunnel; empty = only /ping
@@ -160,72 +161,19 @@ def normalize(stored):
     if not s["token"]:
         s["token"] = secrets.token_urlsafe(24)
         dirty = True
-    tags = s.pop("calendar_tags", False)   # up to 0.32: one switch for every calendar's name tag
-    code, name = s.pop("calendar_code", ""), s.pop("calendar_name", "")
-    if code and not s["sources"]:   # up to 0.26: one TimeTree calendar
-        s["sources"] = [new_source("timetree", name or code, code)]
-        dirty = True
-    # Ids become file names, so anything else than a plain id is dropped (a restored backup is outside data)
-    ids = set()
-    checked = []
-    for source in s["sources"] if isinstance(s["sources"], list) else []:
-        if (isinstance(source, dict) and isinstance(source.get("id"), str) and SOURCE_ID.fullmatch(source["id"])
-                and source.get("kind") in SOURCE_KINDS and isinstance(source.get("name"), str)
-                and source["id"] not in ids and (source["kind"] != "url" or isinstance(source.get("url"), str))):
-            ids.add(source["id"])
-            checked.append(source)
-    dirty = dirty or len(checked) != len(s["sources"])
-    s["sources"] = checked
-    for source in s["sources"]:
-        if tags:
-            source["tag"] = True
-            dirty = True
-        minutes = source.get("interval_minutes", URL_MINUTES)
-        if source["kind"] == "url":
-            if not isinstance(minutes, int) or isinstance(minutes, bool):
-                minutes = URL_MINUTES
-                dirty = True
-            source["interval_minutes"] = clamp(minutes)
-        for key, value in SOURCE_DEFAULTS.items():      # a field of the wrong type falls back to its default
-            if key in source and not isinstance(source[key], type(value)):
-                dirty = True
-            if not isinstance(source.get(key), type(value)):
-                source[key] = value
-        if not isinstance(source.get("token"), str) or not source["token"]:
-            source["token"] = secrets.token_urlsafe(24)
-            dirty = True
+    dirty = calendars.normalize(s) or dirty
     return s, dirty
-
-
-SOURCE_DEFAULTS = {"color": "", "feed": True, "homepage": True, "tag": False}
-SOURCE_KINDS = ("timetree", "file", "url")
-SOURCE_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
-URL_MINUTES = 360               # how often a calendar from a URL is fetched unless chosen otherwise
-
-
-def new_source(kind, name, source_id=None, **extra):
-    """A calendar Daytree syncs. TimeTree calendars keep their code as id, so API addresses stay the same.
-    color: for events that bring none ("" = the homepage default); feed: part of /ics; homepage: shown there;
-    tag: the homepage shows the calendar's name at each of its events.
-    token: for its own feed at /ics/<id>, so sharing one calendar reveals no other.
-    kind "file" is an uploaded calendar; kind "url" also has url (may hold a private token) and interval_minutes."""
-    return {"id": source_id or secrets.token_hex(4), "kind": kind, "name": name, "token": secrets.token_urlsafe(24),
-            **SOURCE_DEFAULTS, **extra}
 
 
 def calendar_file(source_id):
     return CALENDAR_DIR / f"{source_id}.enc"
 
 
-def timetree_sources():
-    return [s for s in settings["sources"] if s["kind"] == "timetree"]
-
-
 settings = load_settings()      # changed in place only, so every module shares the same dict
 
 
 def needs_setup():
-    return not (settings["email"] and settings["password"] and timetree_sources())
+    return not (settings["email"] and settings["password"] and calendars.timetree())
 
 
 # ---------------------------------------------------------------- time zone

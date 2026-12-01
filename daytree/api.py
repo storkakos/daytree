@@ -7,7 +7,7 @@ from datetime import date, timedelta
 from flask import Blueprint, Response, abort, jsonify, redirect, request
 from icalendar import Calendar
 
-from daytree import sync, tunnel
+from daytree import calendars, sync, tunnel
 from daytree.auth import token_ok
 from daytree.core import TASKS_FILE, read_encrypted, settings, write_encrypted
 
@@ -18,14 +18,14 @@ MAX_DAYS = 366                      # longest range /api/calendars/<id>/events a
 
 
 # ---------------------------------------------------------------- calendars
-def calendars():
+def calendar_list():
     """The calendars Daytree syncs. TimeTree calendars keep their TimeTree code as id."""
-    return [{"id": s["id"], "name": s["name"], "color": s["color"] or None} for s in settings["sources"]]
+    return [{"id": s["id"], "name": s["name"], "color": s["color"] or None} for s in calendars.all_calendars()]
 
 
 @bp.get("/api/calendars")
 def api_calendars():
-    return jsonify(calendars=calendars())
+    return jsonify(calendars=calendar_list())
 
 
 def _day(name, default):
@@ -41,7 +41,7 @@ def _day(name, default):
 @bp.get("/api/calendars/<calendar_id>/events")
 def api_calendar_events(calendar_id):
     """Events from ?from= up to, not including, ?to= (ISO dates). Default: today and the next 7 days."""
-    if calendar_id not in [c["id"] for c in calendars()]:
+    if calendar_id not in [c["id"] for c in calendar_list()]:
         abort(404)
     first = _day("from", date.today())
     last = _day("to", first + timedelta(days=8))
@@ -209,7 +209,7 @@ def calendar_ics():
     """Every calendar that is switched on for the feed, in one file."""
     if not token_ok(request.args.get("token")):
         abort(403)
-    sources = [s for s in settings["sources"] if s["feed"]]
+    sources = calendars.combined_feed()
     name = sources[0]["name"] if len(sources) == 1 else "Daytree"
     return _ics(combine(sources, name), "daytree.ics")
 
@@ -217,7 +217,7 @@ def calendar_ics():
 @bp.route("/ics/<source_id>")
 def calendar_ics_one(source_id):
     """One calendar with its own token. An unknown calendar answers like a wrong token, so ids stay hidden."""
-    source = next((s for s in settings["sources"] if s["id"] == source_id), None)
+    source = calendars.find(source_id)
     if not source or not hmac.compare_digest(request.args.get("token") or "", source["token"]):
         abort(403)
     return _ics(combine([source], source["name"]), f"{source_id}.ics")
