@@ -135,3 +135,38 @@ def test_settings_script_suits_old_wall_browsers(client):
     page = client.get("/settings").data.decode()
     script = page[page.index("<script>"):]
     assert "?." not in script and "fromEntries" not in script and "??" not in script
+
+
+# Only daytree/calendars.py writes Calendars: the list in settings["sources"] and the stored-event files.
+WRITES_CALENDAR_LIST = re.compile(
+    r"""\bsettings\[\s*["']sources["']\s*\]\s*(?:[-+*|&]?=(?!=)|\.(?:append|extend|insert|remove|pop|clear|sort|reverse)\b|\[)"""
+    r"""|\bsettings\.setdefault\(\s*["']sources["']"""
+    r"""|\bsettings\.update\([^)]*\bsources\s*=""")
+TOUCHES_EVENT_FILES = re.compile(r"\b(?:calendar_file|CALENDAR_DIR|LEGACY_ICS|LEGACY_COLORS)\b")
+
+
+def single_writer_violations(files):
+    found = []
+    for f in files:
+        text = f.read_text(encoding="utf-8")
+        for number, line in enumerate(text.splitlines(), 1):
+            code = line.split("#")[0]
+            if f.name != "calendars.py" and WRITES_CALENDAR_LIST.search(code):
+                found.append(f"{f.name}:{number}: writes the calendar list: {line.strip()}")
+            if f.name not in ("calendars.py", "core.py") and TOUCHES_EVENT_FILES.search(code):
+                found.append(f"{f.name}:{number}: touches stored-event files: {line.strip()}")
+    return found
+
+
+def test_only_the_calendars_module_writes_calendars():
+    assert not single_writer_violations(sorted((ROOT / "daytree").glob("*.py")))
+
+
+def test_single_writer_scan_catches_violations(tmp_path):
+    bad = tmp_path / "other.py"
+    bad.write_text('settings["sources"] = []\nsettings["sources"].append(c)\nsettings.update(x, sources=[])\n'
+                   'core.calendar_file(i).unlink()\n', encoding="utf-8")
+    assert len(single_writer_violations([bad])) == 4
+    ok = tmp_path / "fine.py"
+    ok.write_text('for c in settings["sources"]:\n    pass\nx = settings["sources"]\n', encoding="utf-8")
+    assert not single_writer_violations([ok])
