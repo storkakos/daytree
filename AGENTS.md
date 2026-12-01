@@ -327,14 +327,25 @@ dependencies give. After a change, update section 4 of this file with what you a
 - Settle open questions in an issue before building it.
 - Use one branch per issue, for example `feature/19-waste-bins`. It goes by pull request into `dev`, then `dev` goes
   into `main`. The pull request closes the issue with `Closes #19`.
-- A pull request into `dev` is merged as soon as its checks pass, so the owner can test it on the test box. Merges
-  into `main` and GitHub releases need the owner's approval.
+- Work each issue in its own git worktree on that branch, so several issues never share a checkout. Remove the
+  worktree and the local branch once the pull request is merged.
+- A pull request into `dev` is merged as soon as its checks pass, so the owner can test it on the test box. Check that
+  every check reports success (`gh pr checks <n> --json state`) before merging; a piped or filtered watch command can
+  hide a failure. Merges into `main` and GitHub releases need the owner's approval.
+- A pull request into `dev` does not close its issue, because `Closes #n` only works on the default branch. Close the
+  issue by hand after the merge, naming the pull request.
+- If the machine has no git identity, commit and tag with the owner's GitHub noreply address passed per command
+  (`git -c user.name=… -c user.email=… commit`). Do not change the git config.
 
 ### Quality
 
 - When you finish a task, run `pytest`. CI runs it on Linux, where the file-mode and tunnel tests are not skipped.
 - Every bug gets a test: reproduce the fault first, then fix it.
 - A fix is finished only after it was checked in the real app. Say plainly what could not be checked.
+- Check the real app in a throwaway container next to any running installation: `docker build -t daytree-check .`,
+  run it on `127.0.0.1:8099` with its own named volumes, send form posts with a matching `Origin` header, and remove the
+  container, volumes and image afterwards. Test credentials and calendar addresses come from the owner and stay outside
+  the repository; pass a password to the app only in a form post read from a temporary file, never in argv.
 - Check `README.md` and `CHANGELOG.md` after every change, and correct them when they no longer match the app.
   Add every visible change to `CHANGELOG.md` under `Unreleased` right away, not at release time.
 
@@ -343,6 +354,9 @@ dependencies give. After a change, update section 4 of this file with what you a
 - Every issue that changes what users get raises the version in its own branch: bug fixes raise the last number
   (`x.x.+`), new functions the middle number (`x.+.x`) and very large changes the first number (`+.x.x`). Refactoring,
   tests, CI and changes to text only raise nothing; their notes, if any, wait under `Unreleased` for the next version.
+- Raise the version even when no GitHub release follows yet, so `dev` can be several versions ahead of the release
+  running in production. Each of those versions gets its own changelog section and tag; the next GitHub release
+  collects all of them.
 - Steps in the issue's branch, before the pull request:
   1. Set `VERSION` in `daytree/__init__.py`.
   2. Move the notes under `Unreleased` in `CHANGELOG.md` to a section with the version and date, start it with one
