@@ -1,7 +1,6 @@
 """The settings pages: TimeTree login, sync, homepage appearance, waste collection and sharing."""
 import re
 import secrets
-import urllib.parse
 from datetime import date, datetime
 from zoneinfo import available_timezones
 
@@ -20,7 +19,6 @@ MAX_TOKENS = 20
 TIMEZONE_REGIONS = ("Africa/", "America/", "Antarctica/", "Asia/", "Atlantic/", "Australia/", "Europe/", "Indian/", "Pacific/", "UTC")
 
 
-DEFAULT_COLOR = "#8e8e93"       # what the color picker shows for a calendar without a color of its own
 MAX_SOURCES = 20                # calendars from files and URLs
 
 
@@ -29,17 +27,6 @@ def ics_urls(path=None):
     local = request.host_url.rstrip("/") + path
     pub = f"https://{settings['public_hostname']}{path}" if settings["public_hostname"] else None
     return local, pub
-
-
-def select_timetree(codes):
-    """Makes the TimeTree calendars with these codes the selected ones, in TimeTree's order. Calendars that stay
-    selected keep their name, color, switches and token."""
-    current = {s["id"]: s for s in calendars.timetree()}
-    chosen = []
-    for calendar in settings["calendars"]:
-        if calendar["code"] in codes:
-            chosen.append(current.get(calendar["code"]) or calendars.new("timetree", calendar["name"], calendar["code"]))
-    settings["sources"] = chosen + calendars.added()
 
 
 @bp.post("/sync")
@@ -64,7 +51,7 @@ def _render_settings(**extra):
         timezones=sorted(z for z in available_timezones() if z.startswith(TIMEZONE_REGIONS)),
         default_timezone=DEFAULT_TZ or "UTC", fonts=display.FONTS, version=VERSION,
         waste=[(title, display.waste_color(title)) for title in display.waste_types()],
-        ics_local=local, ics_pub=pub, tunnel=tunnel.status, lock_enabled=auth.SETTINGS_LOCK, default_color=DEFAULT_COLOR,
+        ics_local=local, ics_pub=pub, tunnel=tunnel.status, lock_enabled=auth.SETTINGS_LOCK, default_color=calendars.DEFAULT_COLOR,
         calendar_feeds={s["id"]: ics_urls(f"/ics/{s['id']}?token={s['token']}") for s in calendars.all_calendars()},
         source_states=sync.state.get("sources", {}), url_minutes=calendars.URL_MINUTES,
         api_tokens=tokens, **extra,
@@ -91,13 +78,12 @@ def settings_login():
         return _back()
     settings.update(email=email, password=password, calendars=cals)
     if request.form.get("setup"):
-        select_timetree(set())                                         # the setup asks for the calendar next
+        calendars.choose_timetree(cals, set())                         # the setup asks for the calendar next
     else:
         # calendars TimeTree no longer offers drop out; if none is left, the first one is preselected
         codes = {s["id"] for s in calendars.timetree()} & {c["code"] for c in cals}
-        select_timetree(codes or {c["code"] for c in cals[:1]})
+        calendars.choose_timetree(cals, codes or {c["code"] for c in cals[:1]})
     save_settings(settings)
-    sync.prune_calendars()
     flash(_("Signed in. {count} calendars found.").format(count=len(cals)), "ok")
     return _back()
 
@@ -115,16 +101,14 @@ def settings_save():
         if not codes:
             flash(_("Choose at least one calendar."), "err")
             return _back()
-        select_timetree(codes)
+        calendars.choose_timetree(settings["calendars"], codes)
     elif request.form.get("calendar_code") in offered:
-        select_timetree({request.form["calendar_code"]})
+        calendars.choose_timetree(settings["calendars"], {request.form["calendar_code"]})
     if request.form.get("new_token"):
         settings["token"] = secrets.token_urlsafe(24)
-        for source in calendars.all_calendars():
-            source["token"] = secrets.token_urlsafe(24)
+        calendars.renew_tokens()
         flash(_("New token generated. Update the ICS URL in your calendar apps."), "ok")
     save_settings(settings)
-    sync.prune_calendars()
     sync.reset_timer()
     flash(_("Settings saved."), "ok")
     if request.form.get("sync_now"):
@@ -135,22 +119,16 @@ def settings_save():
 @bp.post("/settings/calendars")
 def settings_calendars():
     """Per calendar: its name, color, whether the homepage shows it and its name tag, and whether it is part of /ics."""
+    changes = {}
     for source in calendars.all_calendars():
-        name = request.form.get(f"name_{source['id']}", "").strip()[:60]
-        if name:
-            source["name"] = name
-        color = request.form.get(f"color_{source['id']}", "")
-        if re.fullmatch(r"#[0-9a-fA-F]{6}", color) and not (color == DEFAULT_COLOR and not source["color"]):
-            source["color"] = color.lower()
-        if calendars.is_subscribed(source) and request.form.get(f"interval_{source['id']}"):
-            try:
-                source["interval_minutes"] = clamp(request.form[f"interval_{source['id']}"])
-            except ValueError:
-                abort(400)
-        source["homepage"] = bool(request.form.get(f"homepage_{source['id']}"))
-        source["feed"] = bool(request.form.get(f"feed_{source['id']}"))
-        source["tag"] = bool(request.form.get(f"tag_{source['id']}"))
-    save_settings(settings)
+        i = source["id"]
+        changes[i] = {"name": request.form.get(f"name_{i}", "").strip(), "color": request.form.get(f"color_{i}", ""),
+                      "interval": request.form.get(f"interval_{i}"), "homepage": bool(request.form.get(f"homepage_{i}")),
+                      "feed": bool(request.form.get(f"feed_{i}")), "tag": bool(request.form.get(f"tag_{i}"))}
+    try:
+        calendars.update_options(changes)
+    except ValueError:
+        abort(400)
     if request.headers.get("X-Autosave"):
         return jsonify(message=_("Settings saved."))
     flash(_("Settings saved."), "ok")
@@ -164,10 +142,7 @@ def settings_sources():
         return next((s for s in calendars.added() if s["id"] == source_id), None) or abort(404)
 
     if request.form.get("remove"):
-        source = find(request.form["remove"])
-        settings["sources"].remove(source)
-        save_settings(settings)
-        sync.prune_calendars()
+        calendars.remove(find(request.form["remove"])["id"])
         flash(_("Calendar removed."), "ok")
         return redirect(url_for("admin.settings_page"))
     if request.form.get("refresh"):
@@ -188,26 +163,14 @@ def settings_sources():
             raw = upload.read(sync.MAX_SOURCE_BYTES + 1)
             if len(raw) > sync.MAX_SOURCE_BYTES:
                 raise ValueError("The file is too large.")
-            source = calendars.new("file", name or upload.filename.rsplit(".", 1)[0][:60] or _("Calendar"))
-            sync.store_source(source, raw)
+            calendars.add_uploaded(name or upload.filename.rsplit(".", 1)[0][:60] or _("Calendar"), raw)
         elif url:
-            parts = urllib.parse.urlsplit(url)
-            if parts.scheme.lower() not in ("https", "http", "webcal") or not parts.hostname or len(url) > 2000:
-                raise ValueError("Enter an address that starts with https://, http:// or webcal://.")
-            source = calendars.new("url", name or parts.hostname, url=url,
-                                interval_minutes=clamp(request.form.get("interval") or calendars.URL_MINUTES))
-            found = sync.fetch_url(source)
+            calendars.add_subscribed(name, url, request.form.get("interval"))
         else:
             raise ValueError("Choose a file or enter an address.")
     except ValueError as e:
-        sync.prune_calendars()                                         # a half-stored calendar does not stay
         flash(_("Could not load the calendar: {error}").format(error=_(str(e))), "err")
         return redirect(url_for("admin.settings_page"))
-    settings["sources"].append(source)
-    save_settings(settings)
-    if calendars.is_subscribed(source):
-        sync.state.setdefault("sources", {})[source["id"]] = {"last_run": sync.time.time(), "ok": True, "message": "OK",
-                                                               "last_success": sync._now(), "format": found}
     flash(_("Calendar added."), "ok")
     return redirect(url_for("admin.settings_page"))
 

@@ -6,6 +6,7 @@ import hmac
 import json
 import re
 import secrets
+import urllib.parse
 from datetime import datetime, timedelta
 
 import recurring_ical_events
@@ -15,6 +16,8 @@ from icalendar import Calendar
 KINDS = ("timetree", "file", "url")        # TimeTree calendar, Uploaded calendar, Subscribed calendar
 ID = re.compile(r"[A-Za-z0-9_-]{1,64}")    # ids become file names
 DEFAULTS = {"color": "", "feed": True, "homepage": True, "tag": False}
+DEFAULT_COLOR = "#8e8e93"       # what the color picker shows for a Calendar without a color of its own
+HEX_COLOR = re.compile(r"#[0-9a-fA-F]{6}")
 URL_MINUTES = 360               # how often a Subscribed calendar is fetched unless chosen otherwise
 
 
@@ -69,6 +72,115 @@ def homepage():
 
 def combined_feed():
     return [c for c in all_calendars() if c["feed"]]
+
+
+# ---------------------------------------------------------------- commands
+def _save():
+    core = _core()
+    core.save_settings(core.settings)
+
+
+def _dropped():
+    """After Calendars were dropped: their stored events and sync status go too."""
+    from daytree import sync        # late: sync imports this module
+    sync.prune_calendars()
+
+
+def choose_timetree(offer, codes):
+    """Makes the TimeTree calendars with these codes (from the TimeTree offer) the chosen ones, in TimeTree's order.
+    Calendars that stay chosen keep their name, color, switches and token; the others are dropped with their data."""
+    current = {c["id"]: c for c in timetree()}
+    chosen = []
+    for entry in offer:
+        if entry["code"] in codes:
+            chosen.append(current.get(entry["code"]) or new("timetree", entry["name"], entry["code"]))
+    _core().settings["sources"] = chosen + added()
+    _save()
+    _dropped()
+
+
+def add_uploaded(name, raw):
+    """Adds an Uploaded calendar from the bytes of an .ics file. Raises ValueError if it is not a calendar."""
+    from daytree import sync
+    calendar = new("file", name)
+    try:
+        sync.store_source(calendar, raw)
+    except ValueError:
+        _dropped()                  # a half-stored calendar does not stay
+        raise
+    _core().settings["sources"].append(calendar)
+    _save()
+    return calendar
+
+
+def add_subscribed(name, url, minutes=None):
+    """Adds a Subscribed calendar and fetches it once. Raises ValueError (never carrying the URL) if the address is
+    not usable or cannot be fetched."""
+    from daytree import sync
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme.lower() not in ("https", "http", "webcal") or not parts.hostname or len(url) > 2000:
+        raise ValueError("Enter an address that starts with https://, http:// or webcal://.")
+    calendar = new("url", name or parts.hostname, url=url, interval_minutes=_core().clamp(minutes or URL_MINUTES))
+    try:
+        found = sync.fetch_url(calendar)
+    except ValueError:
+        _dropped()
+        raise
+    _core().settings["sources"].append(calendar)
+    _save()
+    sync.record_fetch(calendar["id"], format=found)
+    return calendar
+
+
+def update_options(changes):
+    """Changes options of Calendars from plain values: {id: {"name", "color", "interval", "homepage", "feed",
+    "tag"}}, every key optional. An empty name and a color that is no #rrggbb are ignored, and the picker's default
+    color does not replace "no color". interval counts for Subscribed calendars only. Raises ValueError for an
+    interval that is not a number, before anything changes."""
+    clamp = _core().clamp
+    minutes = {}
+    for calendar_id, values in changes.items():
+        calendar = find(calendar_id)
+        if calendar and is_subscribed(calendar) and values.get("interval"):
+            minutes[calendar_id] = clamp(values["interval"])
+    for calendar_id, values in changes.items():
+        calendar = find(calendar_id)
+        if not calendar:
+            continue
+        if values.get("name"):
+            calendar["name"] = values["name"][:60]
+        color = values.get("color", "")
+        if HEX_COLOR.fullmatch(color) and not (color == DEFAULT_COLOR and not calendar["color"]):
+            calendar["color"] = color.lower()
+        if calendar_id in minutes:
+            calendar["interval_minutes"] = minutes[calendar_id]
+        for key in ("homepage", "feed", "tag"):
+            if key in values:
+                calendar[key] = bool(values[key])
+    _save()
+
+
+def renew_tokens():
+    """Gives every Calendar a new feed token."""
+    for calendar in all_calendars():
+        calendar["token"] = secrets.token_urlsafe(24)
+    _save()
+
+
+def remove(calendar_id):
+    """Removes a Calendar with its stored events and sync status."""
+    _core().settings["sources"] = [c for c in all_calendars() if c["id"] != calendar_id]
+    _save()
+    _dropped()
+
+
+def replace_all(new_calendars):
+    """Replaces every Calendar (a restore). The new ones are checked like stored ones; the dropped lose their data."""
+    core = _core()
+    core.settings["sources"] = new_calendars
+    normalize(core.settings)
+    _save()
+    _dropped()
 
 
 # ---------------------------------------------------------------- normalizing

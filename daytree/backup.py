@@ -13,8 +13,8 @@ from cryptography.fernet import Fernet, InvalidToken
 from icalendar import Calendar
 
 from daytree import VERSION, calendars
-from daytree.core import (DEFAULTS, TASKS_FILE, WASTE_FILE, apply_timezone, calendar_file, normalize,
-                          read_encrypted, save_settings, settings, write_encrypted)
+from daytree.core import (DEFAULTS, TASKS_FILE, WASTE_FILE, apply_timezone, normalize,
+                          read_encrypted, settings, write_encrypted)
 
 FORMAT = "daytree-backup"
 FORMAT_VERSION = 1
@@ -38,8 +38,8 @@ def export(password):
         "tasks": read_encrypted(TASKS_FILE) if TASKS_FILE.exists() else [],
         "waste": read_encrypted(WASTE_FILE)["ics"] if WASTE_FILE.exists() else None,
         # TimeTree and URL calendars are fetched again; an uploaded file exists only here
-        "calendars": {s["id"]: read_encrypted(calendar_file(s["id"])) for s in calendars.uploaded()
-                      if calendar_file(s["id"]).exists()},
+        "calendars": {s["id"]: calendars.load(s["id"]) for s in calendars.uploaded()
+                      if calendars.load(s["id"])},
     }
     n, r, p = SCRYPT
     salt = secrets.token_bytes(16)
@@ -120,18 +120,19 @@ def _same_type(value, default):
 def restore(content):
     """Replace settings, tasks and the waste calendar with checked content from read()."""
     new, _ = normalize(content["settings"])
+    chosen = new.pop("sources")
     settings.clear()
-    settings.update(new)
-    save_settings(settings)
+    settings.update(new, sources=[])
+    calendars.replace_all(chosen)       # saves the settings, drops the old Calendars with their data
     write_encrypted(TASKS_FILE, content["tasks"])
     if content["waste"] is None:
         WASTE_FILE.unlink(missing_ok=True)
     else:
         write_encrypted(WASTE_FILE, {"ics": content["waste"]})
-    for source in calendars.uploaded():
-        if source["id"] in content["calendars"]:
-            write_encrypted(calendar_file(source["id"]), content["calendars"][source["id"]])
-    from daytree.sync import _save_state, prune_calendars
-    prune_calendars()
+    for calendar in calendars.uploaded():
+        if calendar["id"] in content["calendars"]:
+            data = content["calendars"][calendar["id"]]
+            calendars.save(calendar["id"], data["ics"], data["colors"])
+    from daytree.sync import _save_state
     _save_state()
     apply_timezone()

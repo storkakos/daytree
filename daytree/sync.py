@@ -202,17 +202,26 @@ def download(url):
     return raw
 
 
+def record_fetch(source_id, format=None, error=None):
+    """Notes the result of fetching a URL calendar for the settings: its format when it worked, else the error.
+    Returns the error or None."""
+    status = state.setdefault("sources", {}).setdefault(source_id, {})
+    status["last_run"] = time.time()
+    if error is None:
+        status.update(ok=True, message="OK", last_success=_now(), format=format)
+    else:
+        status.update(ok=False, message=error)
+    _save_state()
+    return error
+
+
 def refresh(source):
     """Fetches one URL calendar now and notes the result for the settings. Returns the error or None."""
     with sources_lock:
-        status = state.setdefault("sources", {}).setdefault(source["id"], {})
-        status["last_run"] = time.time()
         try:
-            status.update(ok=True, message="OK", last_success=_now(), format=fetch_url(source))
+            return record_fetch(source["id"], format=fetch_url(source))
         except ValueError as e:
-            status.update(ok=False, message=str(e))
-        _save_state()
-        return None if status["ok"] else status["message"]
+            return record_fetch(source["id"], error=str(e))
 
 
 def refresh_due(now=None):
