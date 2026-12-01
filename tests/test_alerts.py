@@ -6,14 +6,14 @@ from unittest import mock
 import pytest
 from conftest import ORIGIN
 
-from daytree import core, display, notify, sync
+from daytree import calendars, core, display, notify, sync
 
 NTFY = "https://ntfy.example.com/daytree-secret-topic"
 
 
 @pytest.fixture(autouse=True)
 def configured(monkeypatch):
-    core.settings.update(sources=[core.new_source("timetree", "Family", "fam123")], interval_minutes=180, language="en")
+    core.settings.update(sources=[calendars.new("timetree", "Family", "fam123")], interval_minutes=180, language="en")
     saved = dict(sync.state)
     yield
     sync.state.clear()

@@ -12,7 +12,7 @@ from cryptography.fernet import InvalidToken
 from flask import Blueprint, jsonify, render_template, request
 from icalendar import Calendar
 
-from daytree import VERSION
+from daytree import VERSION, calendars
 from daytree.auth import is_public
 from daytree.core import (BACKGROUND_FILE, DEFAULTS, LANGUAGES, SECRET_KEYS, WASTE_FILE, effective_timezone, needs_setup,
                           read_encrypted, settings)
@@ -56,9 +56,9 @@ def view():
     v["interval_label"] = hours(settings["interval_minutes"])
     # A calendar URL can hold a private token: pages only see its host
     v["sources"] = [{**{k: val for k, val in s.items() if k != "url"},
-                     "host": urllib.parse.urlsplit(s["url"]).hostname if s["kind"] == "url" else None} for s in settings["sources"]]
-    v["calendar_name"] = ", ".join(s["name"] for s in settings["sources"] if s["kind"] == "timetree")
-    v["timetree_codes"] = [s["id"] for s in settings["sources"] if s["kind"] == "timetree"]
+                     "host": urllib.parse.urlsplit(s["url"]).hostname if calendars.is_subscribed(s) else None} for s in calendars.all_calendars()]
+    v["calendar_name"] = ", ".join(s["name"] for s in calendars.timetree())
+    v["timetree_codes"] = [s["id"] for s in calendars.timetree()]
     return v
 
 

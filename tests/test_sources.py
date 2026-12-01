@@ -7,7 +7,7 @@ import pytest
 import requests
 from conftest import ORIGIN, PUBLIC, use_calendar
 
-from daytree import backup, core, sync
+from daytree import calendars, backup, core, sync
 
 TODAY = date.today()
 SECRET_URL = "https://holidays.example.com/feed.ics?key=PRIVATE-KEY-123"
@@ -168,7 +168,7 @@ def test_backup_keeps_uploaded_calendars(client, fetched):
 ])
 def test_odd_calendars_are_dropped(sources):
     s, dirty = core.normalize({"sources": sources})
-    assert dirty and all(core.SOURCE_ID.fullmatch(x["id"]) for x in s["sources"]) and len(s["sources"]) <= 1
+    assert dirty and all(calendars.ID.fullmatch(x["id"]) for x in s["sources"]) and len(s["sources"]) <= 1
 
 
 def test_backup_with_a_bad_calendar_is_refused():

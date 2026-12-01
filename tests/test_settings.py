@@ -7,7 +7,7 @@ from unittest import mock
 import pytest
 from conftest import ORIGIN, ROOT
 
-from daytree import VERSION, core, display, i18n
+from daytree import calendars, VERSION, core, display, i18n
 
 
 class Resp:
@@ -58,7 +58,7 @@ def test_new_ics_token(client):
 
 
 def test_first_time_setup(client):
-    core.settings.update(sources=[core.new_source("timetree", "Family", "fam123")])
+    core.settings.update(sources=[calendars.new("timetree", "Family", "fam123")])
     page = client.get("/").data
     assert b'id="setup"' not in page and b'id="gear"' in page and b'href="/settings"' in page
     core.settings.update(email="", password="", sources=[], calendars=[])
