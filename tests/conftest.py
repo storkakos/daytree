@@ -9,6 +9,7 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 import pytest
@@ -69,3 +70,25 @@ def restore_settings():
     display.weather.clear()
     auth._sessions.clear()
     auth._failures.update(count=0, until=0.0)
+
+
+@pytest.fixture(autouse=True)
+def finish_background_syncs(restore_settings, monkeypatch):
+    """A sync a test starts through `sync.start_in_background()` ends before the test's data is removed.
+
+    Without this the thread outlives its test and prunes or stores calendars while a later test runs (#123).
+    Depends on `restore_settings` so it tears down first.
+    """
+    started = []
+
+    def start():
+        thread = threading.Thread(target=sync.run_sync, daemon=True)
+        started.append(thread)
+        thread.start()
+
+    monkeypatch.setattr(sync, "start_in_background", start)
+    yield started
+    for thread in started:
+        thread.join(timeout=30)
+    leaked = [t for t in started if t.is_alive()]
+    assert not leaked, "a sync started by the test is still running"
