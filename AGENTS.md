@@ -342,7 +342,8 @@ dependencies give. After a change, update section 4 of this file with what you a
 
 - When you finish a task, run `pytest`. CI runs it on Linux, where the file-mode and tunnel tests are not skipped.
 - Every bug gets a test: reproduce the fault first, then fix it.
-- A fix is finished only after it was checked in the real app. Say plainly what could not be checked.
+- A pull request into `dev` is finished with `pytest` and green checks; it is not checked in the real app. Say so
+  plainly in the pull request. The real app is checked once, before `dev` is merged into `main` (see Releases).
 - Check the real app in a throwaway container next to any running installation: `docker build -t daytree-check .`,
   run it on `127.0.0.1:8099` with its own named volumes, send form posts with a matching `Origin` header, and remove the
   container, volumes and image afterwards. Test credentials and calendar addresses come from the owner and stay outside
@@ -369,8 +370,11 @@ dependencies give. After a change, update section 4 of this file with what you a
   `git tag -a vx.y.z -m "Release x.y.z"`.
 - `dev` goes into `main` only when the owner says so. Then:
   1. Run `pytest`, and check `README.md` and `CHANGELOG.md` against the app.
-  2. Merge `dev` into `main` by pull request.
-  3. Publish a GitHub release for the newest version. Below 1.0.0 name it `vx.y.z (Beta)` and mark it as pre-release.
+  2. Check the real app in the throwaway container: every change since the last GitHub release, sign-in and sync,
+     the calendars, the homepage and `/kiosk`, the feeds with their tokens, backup and restore, and that no secret
+     appears in plaintext in `/data`, `/secrets` or the logs. Record what was checked in section 4.
+  3. Merge `dev` into `main` by pull request.
+  4. Publish a GitHub release for the newest version. Below 1.0.0 name it `vx.y.z (Beta)` and mark it as pre-release.
      From 1.0.0 on name it `vx.y.z` and publish it as a normal release. Use every changelog section since the last
      GitHub release as the text, and add upgrade notes.
 
