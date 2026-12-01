@@ -7,7 +7,7 @@ import pytest
 from conftest import DATA, ORIGIN, PUBLIC, use_calendar
 from icalendar import Calendar
 
-from daytree import core, sync
+from daytree import calendars, core, sync
 
 TODAY = date.today()
 BERLIN = ["BEGIN:VTIMEZONE", "TZID:Europe/Berlin", "BEGIN:STANDARD", "DTSTART:19701025T030000", "TZOFFSETFROM:+0200",
@@ -49,11 +49,11 @@ def test_old_unencrypted_file_moves_into_the_encrypted_one():
     use_calendar(code="fam123")
     core.LEGACY_ICS.write_bytes(ics(("1", "Secret meeting", 1)).encode())
     core.LEGACY_COLORS.write_text('{"1": "#47b2f7"}')
-    sync.migrate_legacy()
+    calendars.migrate_legacy()
     assert not core.LEGACY_ICS.exists() and not core.LEGACY_COLORS.exists()
     assert b"Secret meeting" not in core.calendar_file("fam123").read_bytes()
     assert not any(b"Secret meeting" in p.read_bytes() for p in Path(DATA).rglob("*") if p.is_file())
-    [event] = sync.occurrences(TODAY, TODAY + timedelta(days=3))
+    [event] = calendars.occurrences(TODAY, TODAY + timedelta(days=3))
     assert event["title"] == "Secret meeting" and event["color"] == "#47b2f7"
 
 
@@ -70,14 +70,14 @@ def test_sync_one_after_the_other(two, monkeypatch):
         return mock.MagicMock(returncode=0, stderr="", stdout="")
 
     monkeypatch.setattr(sync.subprocess, "run", exporter)
-    sync.calendar_file("gone").parent.mkdir(exist_ok=True)
-    sync.calendar_file("gone").write_bytes(b"old")                           # a calendar no longer selected
+    core.calendar_file("gone").parent.mkdir(exist_ok=True)
+    core.calendar_file("gone").write_bytes(b"old")                           # a calendar no longer selected
     sync.run_sync()
     assert calls == ["fam123", "work9"]
     assert sync.state["ok"] is False and sync.state["message"] == "Work: Calendar not found"
-    assert titles(sync.occurrences(TODAY, TODAY + timedelta(days=3))) == ["New", "Standup"]   # Work keeps its last data
-    assert b"X-WR-CALNAME:Family" in sync.load_calendar("fam123")["ics"].encode()
-    assert not sync.calendar_file("gone").exists()
+    assert titles(calendars.occurrences(TODAY, TODAY + timedelta(days=3))) == ["New", "Standup"]   # Work keeps its last data
+    assert b"X-WR-CALNAME:Family" in calendars.load("fam123")["ics"].encode()
+    assert not core.calendar_file("gone").exists()
 
 
 def test_homepage_shows_the_chosen_calendars(client, two):
@@ -100,7 +100,7 @@ def test_combined_feed(client, two):
     assert len(set(uids)) == 3 and "same" in uids and "same-work9" in uids
     work["feed"] = False
     single = client.get(f"/ics?token={core.settings['token']}").data
-    assert single == sync.load_calendar("fam123")["ics"].encode()          # one calendar is served as it was synced
+    assert single == calendars.load("fam123")["ics"].encode()          # one calendar is served as it was synced
     family["feed"] = False
     assert client.get(f"/ics?token={core.settings['token']}").status_code == 404
 
@@ -185,3 +185,50 @@ def test_calendar_tokens_stay_off_the_homepage(client, two):
 
 def test_calendar_data_is_encrypted(two):
     assert b"Dentist" not in core.calendar_file("fam123").read_bytes()
+
+
+# ---------------------------------------------------------------- stored events and occurrences (module surface)
+def test_store_and_load_are_encrypted():
+    use_calendar()
+    assert calendars.load("fam123") is None
+    calendars.save("fam123", ics(("u1", "Secret meeting", 1)), {"u1": "#e73b3b"})
+    assert calendars.load("fam123")["colors"] == {"u1": "#e73b3b"}
+    assert b"Secret meeting" not in core.calendar_file("fam123").read_bytes()
+
+
+def test_prune_removes_events_of_gone_calendars_and_count_adds_up(two):
+    assert calendars.count_events() == 3
+    core.settings["sources"] = [c for c in core.settings["sources"] if c["id"] != "work9"]
+    calendars.prune()
+    assert not core.calendar_file("work9").exists() and core.calendar_file("fam123").exists()
+    assert calendars.count_events() == 2
+
+
+def test_legacy_file_moves_into_encrypted_file():
+    use_calendar()
+    core.LEGACY_ICS.write_bytes(ics(("1", "Old one", 1)).encode())
+    core.LEGACY_COLORS.write_text('{"1": "#47b2f7"}')
+    calendars.migrate_legacy()
+    assert not core.LEGACY_ICS.exists() and not core.LEGACY_COLORS.exists()
+    assert calendars.load("fam123")["colors"] == {"1": "#47b2f7"}
+
+
+def test_occurrences_carry_calendar_fields_sorted_with_filter(two):
+    family, work = two
+    family["tag"] = True
+    work["homepage"] = False
+    window = (TODAY, TODAY + timedelta(days=5))
+    events = calendars.occurrences(*window)
+    assert [e["title"] for e in events] == ["Dentist", "Football"]
+    assert (events[0]["calendar"], events[0]["tag"], events[0]["calendar_id"]) == ("Family", True, "fam123")
+    assert events[1]["color"] == "#e73b3b"
+    both = calendars.occurrences(*window, ["fam123", "work9"])
+    assert len(both) == 3 and both == sorted(both, key=lambda e: e["sort"])
+    assert calendars.as_json(events)[0]["date"] == events[0]["date"].isoformat()
+
+
+def test_occurrences_expand_recurring_events():
+    use_calendar(ics().replace("END:VCALENDAR", "BEGIN:VEVENT\r\nUID:r\r\nSUMMARY:Daily\r\n"
+                 f"DTSTART;TZID=Europe/Berlin:{TODAY.strftime('%Y%m%d')}T080000\r\nRRULE:FREQ=DAILY;COUNT=3\r\n"
+                 "END:VEVENT\r\nEND:VCALENDAR"))
+    assert len(calendars.occurrences(TODAY, TODAY + timedelta(days=10))) == 3

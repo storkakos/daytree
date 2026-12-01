@@ -47,7 +47,7 @@ def api_calendar_events(calendar_id):
     last = _day("to", first + timedelta(days=8))
     if not first < last <= first + timedelta(days=MAX_DAYS):
         abort(400)
-    return jsonify(events=sync.as_json(sync.occurrences(first, last, [calendar_id])))
+    return jsonify(events=calendars.as_json(calendars.occurrences(first, last, [calendar_id])))
 
 
 # ---------------------------------------------------------------- tasks
@@ -169,7 +169,7 @@ def ping():
 
 def combine(sources, name):
     """One ICS file from several calendars: each time zone once, and event IDs that stay unique."""
-    stored = [data for data in (sync.load_calendar(s["id"]) for s in sources) if data]
+    stored = [data for data in (calendars.load(s["id"]) for s in sources) if data]
     if len(stored) == 1:
         return stored[0]["ics"].encode()                 # one calendar is served exactly as it was synced
     if not stored:
@@ -179,7 +179,7 @@ def combine(sources, name):
                        ("METHOD", "PUBLISH"), ("X-WR-CALNAME", name)):
         combined[key] = value
     zones, events, uids = {}, [], set()
-    for source, data in ((s, sync.load_calendar(s["id"])) for s in sources):
+    for source, data in ((s, calendars.load(s["id"])) for s in sources):
         try:
             cal = Calendar.from_ical(data["ics"]) if data else None
         except ValueError:

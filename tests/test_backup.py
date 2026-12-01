@@ -5,7 +5,7 @@ import json
 import pytest
 from conftest import ORIGIN
 
-from daytree import calendars, backup, core, i18n
+from daytree import backup, calendars, core, i18n
 
 PASSWORD = "backup password"
 WASTE = ("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//t//EN\r\nBEGIN:VEVENT\r\nUID:1\r\nDTSTAMP:20260101T000000Z\r\n"
@@ -128,7 +128,7 @@ def test_restore_removes_calendars_missing_from_the_backup(client, state):
     from daytree import sync
     raw = download(client).data
     core.settings["sources"].append(calendars.new("file", "Gone", "gone1"))
-    sync.save_calendar("gone1", "BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n")
+    calendars.save("gone1", "BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n")
     sync.state.setdefault("sources", {})["gone1"] = {"ok": True}
     assert core.calendar_file("gone1").exists()
     upload(client, raw)

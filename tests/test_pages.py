@@ -7,7 +7,7 @@ import pytest
 from conftest import ORIGIN
 from icalendar import Calendar
 
-from daytree import core, pages, sync
+from daytree import calendars, core, pages, sync
 
 BERLIN = ZoneInfo("Europe/Berlin")
 TODAY = date.today()
@@ -83,7 +83,7 @@ def test_added_as_an_address(client, monkeypatch):
     source = core.settings["sources"][-1]
     assert source["kind"] == "url" and source["name"] == "School" and sync.state["sources"][source["id"]]["format"] == "page"
     assert "school.example.com · Terminseite" in client.get("/settings", headers={"Accept-Language": "de"}).data.decode()
-    events = sync.occurrences(TODAY, TODAY + timedelta(days=8), [source["id"]])
+    events = calendars.occurrences(TODAY, TODAY + timedelta(days=8), [source["id"]])
     assert [e["title"] for e in events] == ["Laternenumzug (für Infos bitte klicken)", "Adventsbasteln", "Projektwoche",
                                             "Elternabend"]
     evening = events[-1]                     # the page's times are in the time zone of the settings

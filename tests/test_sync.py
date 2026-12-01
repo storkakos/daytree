@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta
 import pytest
 from conftest import use_calendar
 
-from daytree import core, sync
+from daytree import calendars, core, sync
 
 TODAY = date.today()
 
@@ -30,7 +30,7 @@ def calendar():
 
 
 def test_occurrences(calendar):
-    events = sync.occurrences(TODAY, TODAY + timedelta(days=61))
+    events = calendars.occurrences(TODAY, TODAY + timedelta(days=61))
     titles = [e["title"] for e in events]
     assert titles.count("Weekly") == 3, titles                                # today, +14, +21 (+7 excluded by EXDATE)
     assert {"AllDay", "Tokyo", "Utc"} <= set(titles) and "Past" not in titles and "Far" not in titles, titles
@@ -42,12 +42,12 @@ def test_occurrences(calendar):
 def test_event_colors(calendar):
     raw = b"BEGIN:VEVENT\r\nUID:long-\r\n id\r\nCOLOR:#47b2f7\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:2\r\nCOLOR:red\r\nEND:VEVENT\r\n"
     assert sync.event_colors(raw) == {"long-id": "#47b2f7"}
-    sync.save_calendar("fam123", sync.load_calendar("fam123")["ics"], {"1": "#e73b3b"})
-    events = sync.occurrences(TODAY, TODAY + timedelta(days=61))
+    calendars.save("fam123", calendars.load("fam123")["ics"], {"1": "#e73b3b"})
+    events = calendars.occurrences(TODAY, TODAY + timedelta(days=61))
     assert next(e for e in events if e["title"] == "AllDay")["color"] == "#e73b3b"
     assert next(e for e in events if e["title"] == "Utc")["color"] is None
     calendar["color"] = "#112233"                                             # for events without a color of their own
-    events = sync.occurrences(TODAY, TODAY + timedelta(days=61))
+    events = calendars.occurrences(TODAY, TODAY + timedelta(days=61))
     assert next(e for e in events if e["title"] == "AllDay")["color"] == "#e73b3b"
     assert next(e for e in events if e["title"] == "Utc")["color"] == "#112233"
 

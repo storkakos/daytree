@@ -1,4 +1,5 @@
-"""TimeTree sync: the exporter run, the ICS repair, the scheduler and reading events back from the calendars."""
+"""Fetching: the TimeTree export, calendars from files and URLs, the ICS repair and the scheduler. Fetched events go
+to the Calendars module to store."""
 import json
 import os
 import re
@@ -7,14 +8,11 @@ import threading
 import time
 from datetime import date, datetime, timedelta, timezone
 
-import recurring_ical_events
 import requests
-from cryptography.fernet import InvalidToken
 from icalendar import Calendar
 
 from daytree import VERSION, calendars, notify, pages
-from daytree.core import (CALENDAR_DIR, DATA, LEGACY_COLORS, LEGACY_ICS, STATE_FILE, calendar_file, effective_timezone,
-                          read_encrypted, settings, write_encrypted)
+from daytree.core import DATA, STATE_FILE, effective_timezone, settings
 
 MAX_SOURCE_BYTES = 5 * 1024 * 1024
 sources_lock = threading.Lock()  # one URL fetch at a time
@@ -43,50 +41,11 @@ def _now():
 
 
 # ---------------------------------------------------------------- stored calendars
-def load_calendar(source_id):
-    """The stored data of one calendar: {"ics": text, "colors": {uid: color}}, or None."""
-    try:
-        return read_encrypted(calendar_file(source_id))
-    except (OSError, InvalidToken, ValueError):
-        return None
-
-
-def save_calendar(source_id, ics, colors=None):
-    write_encrypted(calendar_file(source_id), {"ics": ics, "colors": colors or {}})
-
-
 def prune_calendars():
-    """Removes the files of calendars that are no longer selected."""
-    keep = {f"{s['id']}.enc" for s in calendars.all_calendars()}
-    for path in CALENDAR_DIR.glob("*.enc") if CALENDAR_DIR.exists() else []:
-        if path.name not in keep:
-            path.unlink(missing_ok=True)
+    """Removes the stored events and sync status of calendars that are gone."""
+    calendars.prune()
     for source_id in set(state.get("sources", {})) - {s["id"] for s in calendars.all_calendars()}:
         state["sources"].pop(source_id, None)
-
-
-def migrate_legacy():
-    """Up to 0.26 the one calendar lay unencrypted in timetree.ics. It moves into its encrypted file."""
-    sources = calendars.timetree()
-    if LEGACY_ICS.exists() and sources and not calendar_file(sources[0]["id"]).exists():
-        try:
-            colors = json.loads(LEGACY_COLORS.read_text())
-        except (OSError, ValueError):
-            colors = {}
-        save_calendar(sources[0]["id"], LEGACY_ICS.read_bytes().decode("utf-8", "replace"), colors)
-    LEGACY_ICS.unlink(missing_ok=True)
-    LEGACY_COLORS.unlink(missing_ok=True)
-
-
-def count_events():
-    total = 0
-    for source in calendars.all_calendars():
-        data = load_calendar(source["id"])
-        try:
-            total += sum(1 for c in Calendar.from_ical(data["ics"]).walk("VEVENT")) if data else 0
-        except ValueError:
-            pass
-    return total
 
 
 # ---------------------------------------------------------------- TimeTree
@@ -158,7 +117,7 @@ def _export(source, env):
         )
         if res.returncode == 0 and tmp.exists() and tmp.stat().st_size > 0:
             raw = tmp.read_bytes()
-            save_calendar(source["id"], fix_ics(raw, source["name"]).decode("utf-8", "replace"), event_colors(raw))
+            calendars.save(source["id"], fix_ics(raw, source["name"]).decode("utf-8", "replace"), event_colors(raw))
             return None
         err = (res.stderr or res.stdout or "unknown error").strip().splitlines()[-3:]
         return " | ".join(err)
@@ -191,9 +150,9 @@ def run_sync():
                 errors.append(f"{source['name']}: {error}" if len(sources) > 1 else error)
         prune_calendars()
         if errors:
-            state.update(ok=False, message=" | ".join(errors)[:300], events=count_events())
+            state.update(ok=False, message=" | ".join(errors)[:300], events=calendars.count_events())
         else:
-            state.update(ok=True, last_success=_now(), message="OK", events=count_events())
+            state.update(ok=True, last_success=_now(), message="OK", events=calendars.count_events())
     finally:
         notify.after_sync(state)
         _save_state()
@@ -208,7 +167,7 @@ def store_source(source, raw):
             raise ValueError
     except ValueError:
         raise ValueError("The file is not a usable calendar.")
-    save_calendar(source["id"], fix_ics(raw, source["name"]).decode("utf-8", "replace"), event_colors(raw))
+    calendars.save(source["id"], fix_ics(raw, source["name"]).decode("utf-8", "replace"), event_colors(raw))
 
 
 def fetch_url(source):
@@ -289,65 +248,3 @@ def reset_timer():
 def start_in_background():
     """A sync requested from the settings, without waiting for it."""
     threading.Thread(target=run_sync, daemon=True).start()
-
-
-# ---------------------------------------------------------------- events for the homepage
-def local_time(value):
-    """Event time as naive local time of the container; all-day dates are returned unchanged."""
-    if isinstance(value, datetime) and value.tzinfo:
-        return value.astimezone().replace(tzinfo=None)
-    return value
-
-
-def occurrences(first, last, source_ids=None):
-    """Events from first up to last, sorted, with every occurrence of recurring events. Without source_ids from
-    the calendars shown on the homepage."""
-    if source_ids is None:
-        sources = calendars.homepage()
-    else:
-        sources = [s for s in calendars.all_calendars() if s["id"] in source_ids]
-    out = []
-    for source in sources:
-        out += _occurrences(source, first, last)
-    out.sort(key=lambda e: e["sort"])
-    return out
-
-
-def _occurrences(source, first, last):
-    data = load_calendar(source["id"])
-    if not data:
-        return []
-    try:
-        cal = Calendar.from_ical(data["ics"])
-        # Expands RRULE/EXDATE, so every occurrence of a recurring event is listed
-        events = recurring_ical_events.of(cal).between(first, last)
-    except Exception:
-        return []
-    colors = data.get("colors") or {}
-    out = []
-    for ev in events:
-        start_raw = ev.decoded("DTSTART")
-        end_raw = ev.decoded("DTEND") if "DTEND" in ev else start_raw
-        start, end = local_time(start_raw), local_time(end_raw)
-        timed = isinstance(start, datetime)
-        out.append({
-            "title": str(ev.get("SUMMARY", "(untitled)")),
-            "date": start.date() if timed else start,
-            "end_date": end.date() if timed else max(start, end - timedelta(days=1)),  # all-day DTEND is exclusive
-            "time": start.strftime("%H:%M") if timed else "",
-            "end_time": end.strftime("%H:%M") if timed else "",
-            "all_day": not timed,
-            "color": colors.get(str(ev.get("UID"))) or source["color"] or None,
-            "calendar": source["name"],
-            "tag": source["tag"],
-            "calendar_id": source["id"],
-            "start_ts": int(start_raw.timestamp()) if timed else None,
-            "end_ts": int(end_raw.timestamp()) if timed else None,
-            "sort": start if timed else datetime.combine(start, datetime.min.time()),
-        })
-    return out
-
-
-def as_json(events):
-    """Events from occurrences() with ISO dates, ready for jsonify."""
-    return [{**e, "date": e["date"].isoformat(), "end_date": e["end_date"].isoformat(), "sort": None} for e in events]

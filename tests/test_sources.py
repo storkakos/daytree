@@ -109,7 +109,7 @@ def test_fetch_errors_never_show_the_url(client, fetched, failure, message):
     r = client.post("/settings/sources", data={"refresh": source["id"]}, headers=ORIGIN, follow_redirects=True)
     assert sync.state["sources"][source["id"]]["message"] == message
     assert "PRIVATE-KEY-123" not in r.data.decode() and "PRIVATE-KEY-123" not in core.STATE_FILE.read_text()
-    assert [e["title"] for e in sync.occurrences(TODAY, TODAY + timedelta(days=5), [source["id"]])] == ["Autumn holidays"]
+    assert [e["title"] for e in calendars.occurrences(TODAY, TODAY + timedelta(days=5), [source["id"]])] == ["Autumn holidays"]
 
 
 def test_each_url_on_its_own_interval(client, fetched):
@@ -123,7 +123,7 @@ def test_each_url_on_its_own_interval(client, fetched):
     answers.append(answer(holidays("Winter holidays")))
     sync.refresh_due(last + 60 * 60)
     assert get.call_count == 2
-    assert "Winter holidays" in [e["title"] for e in sync.occurrences(TODAY, TODAY + timedelta(days=5), [source["id"]])]
+    assert "Winter holidays" in [e["title"] for e in calendars.occurrences(TODAY, TODAY + timedelta(days=5), [source["id"]])]
     client.post("/settings/calendars", data={f"interval_{source['id']}": "9999", f"homepage_{source['id']}": "1"}, headers=ORIGIN)
     assert core.settings["sources"][-1]["interval_minutes"] == 1440
 
@@ -156,7 +156,7 @@ def test_backup_keeps_uploaded_calendars(client, fetched):
     assert list(content["calendars"]) == [file_source["id"]]                 # URL calendars are fetched again
     core.calendar_file(file_source["id"]).unlink()
     backup.restore(content)
-    assert [e["title"] for e in sync.occurrences(TODAY, TODAY + timedelta(days=5), [file_source["id"]])] == ["Autumn holidays"]
+    assert [e["title"] for e in calendars.occurrences(TODAY, TODAY + timedelta(days=5), [file_source["id"]])] == ["Autumn holidays"]
 
 
 @pytest.mark.parametrize("sources", [
