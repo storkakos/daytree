@@ -352,6 +352,19 @@ dependencies give. After a change, update section 4 of this file with what you a
 - Check `README.md` and `CHANGELOG.md` after every change, and correct them when they no longer match the app.
   Add every visible change to `CHANGELOG.md` under `Unreleased` right away, not at release time.
 
+### Model routing
+
+- **Haiku** (subagents only): summarising issues and pull requests, extracting facts from logs or CI output,
+  reformatting changelog and README text, and the German translations in `daytree/i18n.py`. Never code, tests, access
+  rules or anything that touches secrets.
+- **Sonnet** (main model for an issue, effort low; medium for refactors across several modules or hard bugs): code,
+  tests, integrations, diagnosis, pull requests.
+- **Opus** (advisor, effort low, asked as a subagent): unclear requirements, architecture and security questions,
+  before a larger decision, after two failed attempts at the same problem, and a final review before a release to
+  `main`. Not for routine work.
+- The agent that coordinates several issues (herdr, worktrees) may itself run on Opus; it reviews and merges, and the
+  issues are worked by Sonnet.
+
 ### Releases
 
 - Every issue that changes the code shipped in the image raises the version in its own branch, so two builds never
