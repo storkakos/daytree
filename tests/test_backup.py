@@ -140,7 +140,8 @@ def test_restored_calendar_fields_of_the_wrong_type_fall_back():
     source = core.new_source("url", "Feed", "feed1", url="https://example.com/a.ics")
     source.update(tag="yes", homepage=1, feed="no", color=5, token=7, interval_minutes="soon")
     broken = core.new_source("file", "Broken", "bad id")
-    new, _ = core.normalize({"sources": [source, broken]})
+    new, dirty = core.normalize({"sources": [source, broken]})
+    assert dirty
     assert [s["id"] for s in new["sources"]] == ["feed1"]
     got = new["sources"][0]
     assert got["tag"] is False and got["homepage"] is True and got["feed"] is True and got["color"] == ""

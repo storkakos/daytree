@@ -182,9 +182,13 @@ def normalize(stored):
             dirty = True
         minutes = source.get("interval_minutes", URL_MINUTES)
         if source["kind"] == "url":
-            source["interval_minutes"] = clamp(minutes if isinstance(minutes, int) and not isinstance(minutes, bool)
-                                               else URL_MINUTES)
+            if not isinstance(minutes, int) or isinstance(minutes, bool):
+                minutes = URL_MINUTES
+                dirty = True
+            source["interval_minutes"] = clamp(minutes)
         for key, value in SOURCE_DEFAULTS.items():      # a field of the wrong type falls back to its default
+            if key in source and not isinstance(source[key], type(value)):
+                dirty = True
             if not isinstance(source.get(key), type(value)):
                 source[key] = value
         if not isinstance(source.get("token"), str) or not source["token"]:
