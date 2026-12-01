@@ -1,5 +1,4 @@
 """The settings pages: TimeTree login, sync, homepage appearance, waste collection and sharing."""
-import re
 import secrets
 from datetime import date, datetime
 from zoneinfo import available_timezones
@@ -11,7 +10,6 @@ from daytree import VERSION, auth, calendars, backup, display, notify, sync, tun
 from daytree import settings as setting_rules
 from daytree.core import WASTE_FILE, write_encrypted
 from daytree.settings import DEFAULT_TZ, LANGUAGES, PUBLIC_AREAS, SettingError, settings
-from daytree.settings import save as save_settings
 from daytree.i18n import _, hours
 
 bp = Blueprint("admin", __name__)
@@ -272,31 +270,30 @@ def settings_waste():
 @bp.post("/settings/tunnel")
 def settings_tunnel():
     """Cloudflare tunnel and the areas it may reach."""
+    values = {}
     raw = request.form.get("tunnel_token", "").strip()
     if raw:
         m = tunnel.TOKEN_RE.search(raw)   # also accepts a pasted "cloudflared ... --token XYZ" command
         if not m:
             flash(_("Tunnel token not recognized (it normally starts with “eyJ”)."), "err")
             return redirect(url_for("admin.settings_page"))
-        settings["tunnel_token"] = m.group(0)
+        values["tunnel_token"] = m.group(0)
     if request.form.get("clear_token"):
-        settings["tunnel_token"] = ""
-
-    host = request.form.get("public_hostname", "").strip().lower()
-    if host and not re.fullmatch(r"[a-z0-9]([a-z0-9.\-]*[a-z0-9])?", host):
-        flash(_("Invalid hostname."), "err")
-        return redirect(url_for("admin.settings_page"))
-    settings["public_hostname"] = host
-
-    chosen = request.form.getlist("public_areas")
-    settings["public_areas"] = [area for area in PUBLIC_AREAS if area in chosen]
-
+        values["tunnel_token"] = ""
+    values["public_hostname"] = request.form.get("public_hostname", "").strip().lower()
+    values["public_areas"] = [a for a in PUBLIC_AREAS if a in request.form.getlist("public_areas")]
     want = bool(request.form.get("tunnel_enabled"))
-    if want and not settings["tunnel_token"]:
+    if want and not values.get("tunnel_token", settings["tunnel_token"]):
         flash(_("Enter the tunnel token first to enable the tunnel."), "err")
         want = False
-    settings["tunnel_enabled"] = want
-    save_settings()
+    values["tunnel_enabled"] = want
+    try:
+        setting_rules.change(**values)
+    except SettingError as error:
+        if str(error) != "public_hostname":
+            raise
+        flash(_("Invalid hostname."), "err")
+        return redirect(url_for("admin.settings_page"))
     tunnel.restart.set()
     flash(_("Sharing settings saved."), "ok")
     return redirect(url_for("admin.settings_page"))
@@ -311,8 +308,7 @@ def settings_unlock():
         if error:
             flash(error, "err")
             return redirect(url_for("admin.settings_page"))
-        settings["lock_hash"] = auth.hash_password(password)
-        save_settings()
+        setting_rules.change(lock_hash=auth.hash_password(password))
     else:
         result = auth.try_unlock(password)
         if result != "ok":
@@ -338,8 +334,7 @@ def settings_password():
     if error:
         flash(error, "err")
         return redirect(url_for("admin.settings_page"))
-    settings["lock_hash"] = auth.hash_password(password)
-    save_settings()
+    setting_rules.change(lock_hash=auth.hash_password(password))
     auth.close_other_sessions()
     flash(_("Password saved."), "ok")
     response = redirect(url_for("admin.settings_page"))
@@ -367,11 +362,10 @@ def settings_token_create():
         flash(_("Too many tokens. Revoke one first."), "err")
         return redirect(url_for("admin.settings_page"))
     value = "dt_" + secrets.token_urlsafe(32)
-    settings["api_tokens"].append({
+    setting_rules.change(api_tokens=settings["api_tokens"] + [{
         "id": secrets.token_hex(6), "name": name, "hash": auth.token_hash(value),
         "write": request.form.get("access") == "write", "created": date.today().isoformat(), "last_used": None,
-    })
-    save_settings()
+    }])
     return _render_settings(new_token={"name": name, "value": value})
 
 
@@ -381,8 +375,7 @@ def settings_token_revoke():
     remaining = [t for t in settings["api_tokens"] if t["id"] != token_id]
     if len(remaining) == len(settings["api_tokens"]):
         abort(404)
-    settings["api_tokens"] = remaining
-    save_settings()
+    setting_rules.change(api_tokens=remaining)
     flash(_("Token revoked."), "ok")
     return redirect(url_for("admin.settings_page"))
 

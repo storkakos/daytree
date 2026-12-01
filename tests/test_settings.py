@@ -197,6 +197,18 @@ def test_interval_snaps_to_the_grid_through_change(monkeypatch):
 
 def test_everyday_forms_do_not_save_settings_themselves():
     source = (ROOT / "daytree" / "admin.py").read_text()
-    for name in ("settings_login", "settings_save", "settings_waste", "settings_notify"):
+    for name in ("settings_login", "settings_save", "settings_waste", "settings_notify", "settings_tunnel",
+                 "settings_unlock", "settings_password", "settings_token_create", "settings_token_revoke"):
         body = source.split(f"def {name}(")[1].split("\n@bp.", 1)[0]
         assert "save_settings(" not in body and not re.search(r'settings\[[^\]]+\]\s*=', body), name
+        assert "api_tokens\"].append" not in body, name
+    assert "save_settings" not in source and "save_settings" not in (ROOT / "daytree" / "auth.py").read_text()
+
+
+def test_security_rules(monkeypatch):
+    monkeypatch.setattr(cfg, "save", lambda: None)
+    cfg.change(tunnel_token="eyJabc-_=", public_hostname="a.example.com", public_areas=["api", "ics"])
+    assert cfg.settings["public_areas"] == ["ics", "api"]
+    for bad in ({"tunnel_token": "abc"}, {"public_hostname": "Bad Host"}, {"public_areas": ["settings"]}):
+        with pytest.raises(cfg.SettingError):
+            cfg.change(**bad)

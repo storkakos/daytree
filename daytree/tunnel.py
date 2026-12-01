@@ -5,11 +5,11 @@ import subprocess
 import threading
 import time
 
-from daytree.settings import settings
+from daytree.settings import TUNNEL_TOKEN, settings
 
 status = {"proc": None, "status": "off", "error": ""}
 restart = threading.Event()
-TOKEN_RE = re.compile(r"eyJ[A-Za-z0-9+/_=\-]+")
+TOKEN_RE = TUNNEL_TOKEN
 
 
 def _redact(line):
