@@ -1,11 +1,9 @@
 """The JSON API for calendars, tasks and status, the health check and the ICS feed."""
-import hmac
 import secrets
 import threading
 from datetime import date, timedelta
 
 from flask import Blueprint, Response, abort, jsonify, redirect, request
-from icalendar import Calendar
 
 from daytree import calendars, sync, tunnel
 from daytree.auth import token_ok
@@ -18,14 +16,9 @@ MAX_DAYS = 366                      # longest range /api/calendars/<id>/events a
 
 
 # ---------------------------------------------------------------- calendars
-def calendar_list():
-    """The calendars Daytree syncs. TimeTree calendars keep their TimeTree code as id."""
-    return [{"id": s["id"], "name": s["name"], "color": s["color"] or None} for s in calendars.all_calendars()]
-
-
 @bp.get("/api/calendars")
 def api_calendars():
-    return jsonify(calendars=calendar_list())
+    return jsonify(calendars=calendars.listing())
 
 
 def _day(name, default):
@@ -41,7 +34,7 @@ def _day(name, default):
 @bp.get("/api/calendars/<calendar_id>/events")
 def api_calendar_events(calendar_id):
     """Events from ?from= up to, not including, ?to= (ISO dates). Default: today and the next 7 days."""
-    if calendar_id not in [c["id"] for c in calendar_list()]:
+    if calendar_id not in [c["id"] for c in calendars.listing()]:
         abort(404)
     first = _day("from", date.today())
     last = _day("to", first + timedelta(days=8))
@@ -167,37 +160,6 @@ def ping():
     return Response("pong\n", mimetype="text/plain", headers={"Cache-Control": "no-store"})
 
 
-def combine(sources, name):
-    """One ICS file from several calendars: each time zone once, and event IDs that stay unique."""
-    stored = [data for data in (calendars.load(s["id"]) for s in sources) if data]
-    if len(stored) == 1:
-        return stored[0]["ics"].encode()                 # one calendar is served exactly as it was synced
-    if not stored:
-        return None
-    combined = Calendar()
-    for key, value in (("VERSION", "2.0"), ("PRODID", "-//Daytree//EN"), ("CALSCALE", "GREGORIAN"),
-                       ("METHOD", "PUBLISH"), ("X-WR-CALNAME", name)):
-        combined[key] = value
-    zones, events, uids = {}, [], set()
-    for source, data in ((s, calendars.load(s["id"])) for s in sources):
-        try:
-            cal = Calendar.from_ical(data["ics"]) if data else None
-        except ValueError:
-            cal = None
-        for component in cal.subcomponents if cal else []:
-            if component.name == "VTIMEZONE":
-                zones.setdefault(str(component.get("TZID")), component)
-            elif component.name == "VEVENT":
-                uid = str(component.get("UID", ""))
-                if uid in uids:
-                    component["UID"] = uid = f"{uid}-{source['id']}"
-                uids.add(uid)
-                events.append(component)
-    for component in [*zones.values(), *events]:
-        combined.add_component(component)
-    return combined.to_ical()
-
-
 def _ics(raw, filename):
     if raw is None:
         abort(404)
@@ -209,18 +171,17 @@ def calendar_ics():
     """Every calendar that is switched on for the feed, in one file."""
     if not token_ok(request.args.get("token")):
         abort(403)
-    sources = calendars.combined_feed()
-    name = sources[0]["name"] if len(sources) == 1 else "Daytree"
-    return _ics(combine(sources, name), "daytree.ics")
+    return _ics(calendars.combined_feed_text(), "daytree.ics")
 
 
 @bp.route("/ics/<source_id>")
 def calendar_ics_one(source_id):
     """One calendar with its own token. An unknown calendar answers like a wrong token, so ids stay hidden."""
-    source = calendars.find(source_id)
-    if not source or not hmac.compare_digest(request.args.get("token") or "", source["token"]):
+    try:
+        raw = calendars.feed_text(source_id, request.args.get("token"))
+    except calendars.FeedDenied:
         abort(403)
-    return _ics(combine([source], source["name"]), f"{source_id}.ics")
+    return _ics(raw, f"{source_id}.ics")
 
 
 @bp.route("/calendar.ics")

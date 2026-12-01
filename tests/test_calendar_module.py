@@ -92,3 +92,57 @@ def test_only_the_module_decides_by_kind_or_flags():
     hits = [f"{p.name}: {m.group(0)}" for p in Path(core.__file__).parent.glob("*.py") if p.name != "calendars.py"
             for m in pattern.finditer(p.read_text())]
     assert hits == []
+
+
+# ---------------------------------------------------------------- feeds
+def _ics(uid, summary, tz=True):
+    zone = "BEGIN:VTIMEZONE\r\nTZID:Europe/Vienna\r\nEND:VTIMEZONE\r\n" if tz else ""
+    return (f"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//t//EN\r\n{zone}BEGIN:VEVENT\r\nUID:{uid}\r\n"
+            f"DTSTAMP:20260101T000000Z\r\nDTSTART:20260105T100000Z\r\nSUMMARY:{summary}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
+
+
+def _feed_uids(raw):
+    from icalendar import Calendar
+    return sorted(str(e["UID"]) for e in Calendar.from_ical(raw).walk("VEVENT"))
+
+
+def test_listing_has_id_name_and_color_or_none():
+    _set(calendars.new("file", "A", "a", color="#112233"), calendars.new("file", "B", "b"))
+    assert calendars.listing() == [{"id": "a", "name": "A", "color": "#112233"},
+                                   {"id": "b", "name": "B", "color": None}]
+
+
+def test_combined_feed_keeps_uids_unique_and_leaves_feed_off_out():
+    use_calendar(_ics("same", "One"), code="one", name="One")
+    use_calendar(_ics("same", "Two"), code="two", name="Two")
+    use_calendar(_ics("other", "Off"), code="off", name="Off", feed=False)
+    raw = calendars.combined_feed_text()
+    assert _feed_uids(raw) == ["same", "same-two"] and b"X-WR-CALNAME:Daytree" in raw
+    assert raw.count(b"BEGIN:VTIMEZONE") == 1
+
+
+def test_combined_feed_of_one_calendar_is_served_as_synced():
+    use_calendar(_ics("a", "One"), code="one", name="One")
+    use_calendar(_ics("b", "Off"), code="off", name="Off", feed=False)
+    assert calendars.combined_feed_text() == calendars.load("one")["ics"].encode()
+
+
+def test_combined_feed_is_none_without_stored_events():
+    use_calendar(code="empty", name="Empty")
+    assert calendars.combined_feed_text() is None
+    _set()
+    assert calendars.combined_feed_text() is None
+
+
+def test_calendar_feed_checks_its_own_token():
+    one = use_calendar(_ics("a", "One"), code="one", name="One", feed=False)   # the feed switch is about /ics only
+    two = use_calendar(_ics("b", "Two"), code="two", name="Two")
+    assert _feed_uids(calendars.feed_text("one", one["token"])) == ["a"]
+    for call in (("one", two["token"]), ("one", "wrong"), ("one", None), ("one", ""), ("nope", one["token"])):
+        with pytest.raises(calendars.FeedDenied):
+            calendars.feed_text(*call)
+
+
+def test_calendar_feed_without_stored_events_is_none():
+    cal = use_calendar(code="empty", name="Empty")
+    assert calendars.feed_text("empty", cal["token"]) is None
