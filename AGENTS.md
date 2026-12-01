@@ -372,7 +372,10 @@ dependencies give. After a change, update section 4 of this file with what you a
   1. Run `pytest`, and check `README.md` and `CHANGELOG.md` against the app.
   2. Check the real app in the throwaway container: every change since the last GitHub release, sign-in and sync,
      the calendars, the homepage and `/kiosk`, the feeds with their tokens, backup and restore, and that no secret
-     appears in plaintext in `/data`, `/secrets` or the logs. Record what was checked in section 4.
+     appears in plaintext in `/data`, `/secrets` or the logs. Also start the Cloudflare tunnel with the owner's test
+     token and hostname: the status reaches connected, each shared area (none, `ics`, `homepage`, `api`) answers from
+     the public hostname as in the access table, and `/settings` is never reachable there. Record what was checked in
+     section 4.
   3. Merge `dev` into `main` by pull request.
   4. Publish a GitHub release for the newest version. Below 1.0.0 name it `vx.y.z (Beta)` and mark it as pre-release.
      From 1.0.0 on name it `vx.y.z` and publish it as a normal release. Use every changelog section since the last
