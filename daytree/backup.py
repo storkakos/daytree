@@ -131,4 +131,7 @@ def restore(content):
     for source in settings["sources"]:
         if source["kind"] == "file" and source["id"] in content["calendars"]:
             write_encrypted(calendar_file(source["id"]), content["calendars"][source["id"]])
+    from daytree.sync import _save_state, prune_calendars
+    prune_calendars()
+    _save_state()
     apply_timezone()

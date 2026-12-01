@@ -221,6 +221,11 @@ real TimeTree/Cloudflare credentials**.
 - After the split into the `daytree/` package (2026-11-02): the image builds, the container becomes healthy as uid 1000,
   `tests/port_check.py` prints `ALL OK`, the key and settings files have mode 600, and `pytest` passes on Linux.
 
+### Verified for 0.33.1 (2026-12-01, pytest only; not run in the real app or on Docker)
+
+- A restore prunes event files and sync status of calendars missing from the backup, and a per-calendar field of the
+  wrong type falls back to its default (tests in `tests/test_backup.py`).
+
 ### Verified (by the pytest suite in `tests/`, with TimeTree HTTP mocked and a fake `cloudflared` script)
 
 - Settings are encrypted at rest; legacy plaintext is migrated and deleted; key is stored outside `/data`.
