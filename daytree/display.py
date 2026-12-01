@@ -14,8 +14,9 @@ from icalendar import Calendar
 
 from daytree import VERSION, calendars
 from daytree.auth import is_public
-from daytree.core import (BACKGROUND_FILE, DEFAULTS, LANGUAGES, SECRET_KEYS, WASTE_FILE, effective_timezone, needs_setup,
-                          read_encrypted, settings)
+from daytree import settings as setting_rules
+from daytree.core import BACKGROUND_FILE, WASTE_FILE, read_encrypted
+from daytree.settings import DEFAULTS, LANGUAGES, SECRET_KEYS, effective_timezone, needs_setup, settings
 from daytree.i18n import _, hours, language
 from daytree.calendars import as_json, local_time, occurrences
 from daytree.sync import state as sync_state
@@ -23,7 +24,8 @@ from daytree.sync import state as sync_state
 bp = Blueprint("display", __name__)
 
 SYSTEM_FONT = '-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif'
-FONTS = {"system": None, "inter": "Inter", "nunito": "Nunito", "poppins": "Poppins", "lora": "Lora", "playfair": "Playfair Display"}
+FONT_NAMES = {"inter": "Inter", "nunito": "Nunito", "poppins": "Poppins", "lora": "Lora", "playfair": "Playfair Display"}
+FONTS = {key: FONT_NAMES.get(key) for key in setting_rules.choices("font_family")}     # None = the system font
 WASTE_MAX_BYTES = 2 * 1024 * 1024
 # First match in the lowercase collection name; the user can change every color in the settings
 WASTE_COLORS = (("bio", "#8b5a2b"), ("papier", "#2f6fde"), ("paper", "#2f6fde"), ("gelb", "#f2c40f"), ("plast", "#f2c40f"),

@@ -12,7 +12,8 @@ import requests
 from icalendar import Calendar
 
 from daytree import VERSION, calendars, notify, pages
-from daytree.core import DATA, STATE_FILE, effective_timezone, settings
+from daytree.core import DATA, STATE_FILE
+from daytree.settings import effective_timezone, settings
 
 MAX_SOURCE_BYTES = 5 * 1024 * 1024
 sources_lock = threading.Lock()  # one URL fetch at a time

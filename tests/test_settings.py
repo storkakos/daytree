@@ -7,7 +7,7 @@ from unittest import mock
 import pytest
 from conftest import ORIGIN, ROOT
 
-from daytree import calendars, VERSION, core, display, i18n
+from daytree import calendars, VERSION, core, display, i18n, settings as cfg
 
 
 class Resp:
@@ -38,13 +38,13 @@ def test_login_lists_active_calendars(client):
 
 
 def test_calendar_and_interval(client):
-    core.settings["calendars"] = [{"name": "Unnamed", "code": "work9"}]
+    cfg.settings["calendars"] = [{"name": "Unnamed", "code": "work9"}]
     client.post("/settings/save", data={"calendar_code": "work9", "interval": "2"}, headers=ORIGIN)
-    assert [s["id"] for s in core.settings["sources"]] == ["work9"] and core.settings["interval_minutes"] == 30   # clamped
-    assert core.DEFAULTS["interval_minutes"] == 180
+    assert [s["id"] for s in cfg.settings["sources"]] == ["work9"] and cfg.settings["interval_minutes"] == 30   # clamped
+    assert cfg.DEFAULTS["interval_minutes"] == 180
     for sent, stored in (("100", 90), ("1440", 1440), ("9999", 1440)):
         client.post("/settings/save", data={"interval": sent}, headers=ORIGIN)
-        assert core.settings["interval_minutes"] == stored, sent
+        assert cfg.settings["interval_minutes"] == stored, sent
     page = client.get("/settings", headers={"Accept-Language": "en"}).data
     assert b'<option value="30" >0.5 h</option>' in page and b'<option value="1440" selected>24 h</option>' in page
     assert page.count(b"<option value=") >= 48 and b"Every 24 h" in page
@@ -52,25 +52,25 @@ def test_calendar_and_interval(client):
 
 
 def test_new_ics_token(client):
-    old = core.settings["token"]
+    old = cfg.settings["token"]
     client.post("/settings/save", data={"interval": "180", "new_token": "1"}, headers=ORIGIN)
-    assert core.settings["token"] != old and core.settings["token"].encode() in client.get("/settings").data
+    assert cfg.settings["token"] != old and cfg.settings["token"].encode() in client.get("/settings").data
 
 
 def test_first_time_setup(client):
-    core.settings.update(sources=[calendars.new("timetree", "Family", "fam123")])
+    cfg.settings.update(sources=[calendars.new("timetree", "Family", "fam123")])
     page = client.get("/").data
     assert b'id="setup"' not in page and b'id="gear"' in page and b'href="/settings"' in page
-    core.settings.update(email="", password="", sources=[], calendars=[])
+    cfg.settings.update(email="", password="", sources=[], calendars=[])
     page = client.get("/", headers={"Accept-Language": "en"}).data
     assert b'id="setup"' in page and b"Step 1 of 2" in page and b'id="gear"' not in page
     put, get = timetree()
     with put, get:
         r = client.post("/settings/login", data={"email": "a@b.de", "password": "PLAINPW-123", "setup": "1"}, headers=ORIGIN)
-    assert r.status_code == 302 and r.location.endswith("/") and core.settings["sources"] == []
+    assert r.status_code == 302 and r.location.endswith("/") and cfg.settings["sources"] == []
     assert b"Step 2 of 2" in client.get("/", headers={"Accept-Language": "en"}).data
     r = client.post("/settings/save", data={"calendar_code": "fam123", "interval": "180", "setup": "1"}, headers=ORIGIN)
-    assert r.location.endswith("/") and [s["id"] for s in core.settings["sources"]] == ["fam123"]
+    assert r.location.endswith("/") and [s["id"] for s in cfg.settings["sources"]] == ["fam123"]
     assert b'id="setup"' not in client.get("/").data
 
 
@@ -81,7 +81,7 @@ def test_language_follows_browser_then_setting(client):
     client.post("/settings/display", data={"language": "de"}, headers=ORIGIN)
     page = client.get("/settings", headers={"Accept-Language": "en"}).data.decode()
     assert "Einstellungen" in page and "0,5 Std." in page                          # the setting overrides the browser
-    core.settings["language"] = "auto"
+    cfg.settings["language"] = "auto"
     client.set_cookie("lang", "de")
     assert client.get("/api/config", headers={"Accept-Language": "en"}).get_json()["language"] == "de"
     client.delete_cookie("lang")
@@ -98,7 +98,7 @@ def test_time_zone_and_formats(client):
     assert '"hour12": true' in page and '"timeZone": "Asia/Tokyo"' in page and '"dateStyle": "numeric"' in page
     assert b'id="tasks"' not in client.get("/").data and b"/api/tasks" not in client.get("/").data   # tasks switch off
     client.post("/settings/display", data={"timezone": "", "tasks_enabled": "1"}, headers=ORIGIN)
-    assert core.settings["timezone"] == "" and b'id="tasks"' in client.get("/").data
+    assert cfg.settings["timezone"] == "" and b'id="tasks"' in client.get("/").data
 
 
 @pytest.mark.parametrize("bad", [{"timezone": "Mars/Base"}, {"language": "xx"}, {"background_color": "red"}, {"font_family": "x"},
@@ -109,9 +109,9 @@ def test_display_settings_validated(client, bad):
 
 def test_display_numbers_clamped(client):
     client.post("/settings/display", data={"tasks_enabled": "1", "clock_size": "9999"}, headers=ORIGIN)
-    assert core.settings["clock_size"] == 200
+    assert cfg.settings["clock_size"] == 200
     client.post("/settings/display", data={"tasks_enabled": "1", "background_every": "custom", "background_minutes": "0"}, headers=ORIGIN)
-    assert core.settings["background_every"] == "custom" and core.settings["background_minutes"] == 1
+    assert cfg.settings["background_every"] == "custom" and cfg.settings["background_minutes"] == 1
 
 
 def test_every_ui_string_has_a_german_translation():

@@ -13,8 +13,8 @@ from cryptography.fernet import Fernet, InvalidToken
 from icalendar import Calendar
 
 from daytree import VERSION, calendars
-from daytree.core import (DEFAULTS, TASKS_FILE, WASTE_FILE, apply_timezone, normalize,
-                          read_encrypted, settings, write_encrypted)
+from daytree.core import TASKS_FILE, WASTE_FILE, read_encrypted, write_encrypted
+from daytree.settings import SettingError, apply_timezone, check_types, normalize, settings
 
 FORMAT = "daytree-backup"
 FORMAT_VERSION = 1
@@ -77,9 +77,10 @@ def _checked(content):
     if not isinstance(content, dict) or not isinstance(content.get("settings"), dict):
         raise BackupError("The backup is incomplete.")
     stored = content["settings"]
-    for key, default in DEFAULTS.items():
-        if key in stored and not _same_type(stored[key], default):
-            raise BackupError("The backup is incomplete.")
+    try:
+        check_types(stored)
+    except SettingError:
+        raise BackupError("The backup is incomplete.")
     tasks = content.get("tasks", [])
     if not isinstance(tasks, list) or not all(
             isinstance(t, dict) and isinstance(t.get("id"), str) and isinstance(t.get("title"), str)
@@ -105,16 +106,6 @@ def _checked(content):
     return {"settings": stored, "tasks": [{"id": t["id"], "title": t["title"], "done": t["done"]} for t in tasks],
             "waste": waste, "calendars": {k: {"ics": v["ics"], "colors": {str(a): str(b) for a, b in v.get("colors", {}).items()}}
                                           for k, v in uploads.items()}}
-
-
-def _same_type(value, default):
-    if default is None:                       # weather coordinates
-        return value is None or (isinstance(value, (int, float)) and not isinstance(value, bool))
-    if isinstance(default, bool):
-        return isinstance(value, bool)
-    if isinstance(default, int):
-        return isinstance(value, int) and not isinstance(value, bool)
-    return isinstance(value, type(default))
 
 
 def restore(content):

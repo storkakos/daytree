@@ -6,14 +6,14 @@ from unittest import mock
 import pytest
 from conftest import ORIGIN
 
-from daytree import calendars, core, display, notify, sync
+from daytree import calendars, core, display, notify, sync, settings as cfg
 
 NTFY = "https://ntfy.example.com/daytree-secret-topic"
 
 
 @pytest.fixture(autouse=True)
 def configured(monkeypatch):
-    core.settings.update(sources=[calendars.new("timetree", "Family", "fam123")], interval_minutes=180, language="en")
+    cfg.settings.update(sources=[calendars.new("timetree", "Family", "fam123")], interval_minutes=180, language="en")
     saved = dict(sync.state)
     yield
     sync.state.clear()
@@ -41,12 +41,12 @@ def test_freshness_before_the_first_success(client):
     assert client.get("/api/events").get_json()["stale"] == ""
     sync.state["ok"] = False
     assert client.get("/api/events", headers={"Accept-Language": "en"}).get_json()["stale"] == "Calendar not updated yet"
-    core.settings["sources"] = []                            # not set up: the setup popup explains enough
+    cfg.settings["sources"] = []                            # not set up: the setup popup explains enough
     assert client.get("/api/events").get_json()["stale"] == ""
 
 
 def test_homepage_has_the_note_and_its_offline_text(client):
-    core.settings["language"] = "auto"
+    cfg.settings["language"] = "auto"
     page = client.get("/", headers={"Accept-Language": "de"}).data.decode()
     assert 'id="stale"' in page and "Keine Verbindung zu Daytree" in page
 
@@ -61,7 +61,7 @@ class Sent(list):
 def sent(monkeypatch):
     calls = Sent()
     monkeypatch.setattr(notify.urllib.request, "urlopen", calls)
-    core.settings.update(notify_url=NTFY, notify_format="ntfy")
+    cfg.settings.update(notify_url=NTFY, notify_format="ntfy")
     sync.state["alerted"] = False
     return calls
 
@@ -93,7 +93,7 @@ def test_failed_delivery_is_tried_again(sent, monkeypatch):
 
 
 def test_json_webhook_and_language(sent):
-    core.settings.update(notify_format="json", language="de")
+    cfg.settings.update(notify_format="json", language="de")
     run(False)
     assert sent[0].get_header("Content-type") == "application/json"
     assert json.loads(sent[0].data) == {"title": "Daytree: Sync fehlgeschlagen",
@@ -101,9 +101,9 @@ def test_json_webhook_and_language(sent):
 
 
 def test_nothing_without_address_or_setup(sent):
-    core.settings["notify_url"] = ""
+    cfg.settings["notify_url"] = ""
     run(False)
-    core.settings.update(notify_url=NTFY, sources=[])
+    cfg.settings.update(notify_url=NTFY, sources=[])
     run(False)
     assert sent == [] and sync.state["alerted"] is False
 
@@ -115,27 +115,27 @@ def test_the_error_itself_is_not_sent(sent):
 
 
 def test_settings_store_the_address_encrypted(client, sent):
-    core.settings["notify_url"] = ""
+    cfg.settings["notify_url"] = ""
     r = client.post("/settings/notify", data={"notify_url": NTFY, "notify_format": "json"}, headers=ORIGIN)
-    assert r.status_code == 302 and core.settings["notify_url"] == NTFY and core.settings["notify_format"] == "json"
+    assert r.status_code == 302 and cfg.settings["notify_url"] == NTFY and cfg.settings["notify_format"] == "json"
     assert NTFY.encode() not in core.SETTINGS_FILE.read_bytes()
     page = client.get("/settings", headers={"Accept-Language": "en"}).data
     assert NTFY.encode() not in page and b"Address is stored" in page and b"Send test message" in page
     r = client.post("/settings/notify", data={"test": "1", "notify_format": "ntfy"}, headers=ORIGIN, follow_redirects=True)
-    assert b"Test message sent." in r.data and len(sent) == 1 and core.settings["notify_url"] == NTFY
+    assert b"Test message sent." in r.data and len(sent) == 1 and cfg.settings["notify_url"] == NTFY
     client.post("/settings/notify", data={"clear_notify": "1"}, headers=ORIGIN)
-    assert core.settings["notify_url"] == ""
+    assert cfg.settings["notify_url"] == ""
 
 
 @pytest.mark.parametrize("url", ["ftp://x", "ntfy.sh/topic", "https://a b", "https://" + "x" * 500])
 def test_settings_reject_bad_addresses(client, url):
     r = client.post("/settings/notify", data={"notify_url": url}, headers=ORIGIN, follow_redirects=True)
-    assert b"must start with" in r.data and core.settings["notify_url"] == ""
+    assert b"must start with" in r.data and cfg.settings["notify_url"] == ""
 
 
 def test_run_sync_notifies(sent, monkeypatch, tmp_path):
     """The whole path: a failing exporter run sends one message."""
     monkeypatch.setattr(sync.subprocess, "run", mock.MagicMock(return_value=mock.MagicMock(returncode=1, stderr="boom", stdout="")))
-    core.settings.update(email="a@b.de", password="x")
+    cfg.settings.update(email="a@b.de", password="x")
     sync.run_sync()
     assert sync.state["ok"] is False and len(sent) == 1

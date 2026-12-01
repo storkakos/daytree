@@ -7,7 +7,7 @@ import pytest
 import requests
 from conftest import ORIGIN, PUBLIC, use_calendar
 
-from daytree import calendars, backup, core, sync
+from daytree import calendars, backup, core, sync, settings as cfg
 
 TODAY = date.today()
 SECRET_URL = "https://holidays.example.com/feed.ics?key=PRIVATE-KEY-123"
@@ -56,7 +56,7 @@ def test_add_a_file(client):
     use_calendar(code="fam123")
     r = add(client, file=holidays())
     assert "Calendar added." in r.data.decode() or "Kalender hinzugefügt." in r.data.decode()
-    source = core.settings["sources"][-1]
+    source = cfg.settings["sources"][-1]
     assert source["kind"] == "file" and source["name"] == "Holidays 2026" and source["feed"] and source["homepage"]
     [event] = [e for e in client.get("/api/events").get_json()["events"] if e["calendar_id"] == source["id"]]
     assert event["title"] == "Autumn holidays" and event["color"] == "#ff9500" and event["calendar"] == "Holidays 2026"
@@ -65,31 +65,31 @@ def test_add_a_file(client):
 
 @pytest.mark.parametrize("body", [b"not a calendar", b"x" * (sync.MAX_SOURCE_BYTES + 1)])
 def test_bad_files_are_refused(client, body):
-    before = list(core.settings["sources"])
+    before = list(cfg.settings["sources"])
     r = add(client, file=body)
     assert "Could not load" in r.data.decode() or "konnte nicht geladen" in r.data.decode()
-    assert core.settings["sources"] == before and not list(core.CALENDAR_DIR.glob("*.enc"))
+    assert cfg.settings["sources"] == before and not list(core.CALENDAR_DIR.glob("*.enc"))
 
 
 def test_add_a_url(client, fetched):
     answers, get = fetched
     answers.append(answer(holidays()))
     add(client, url=SECRET_URL.replace("https://", "webcal://"), name="Holidays", interval="720")
-    source = core.settings["sources"][-1]
+    source = cfg.settings["sources"][-1]
     assert source["kind"] == "url" and source["interval_minutes"] == 720 and source["url"].startswith("webcal://")
     assert get.call_args.args[0] == SECRET_URL                              # webcal is fetched over https
     assert b"PRIVATE-KEY-123" not in core.SETTINGS_FILE.read_bytes()
     page = client.get("/settings").data.decode()
     assert "PRIVATE-KEY-123" not in page and "holidays.example.com" in page
     assert "PRIVATE-KEY-123" not in client.get("/").data.decode() and "PRIVATE-KEY-123" not in client.get("/api/calendars").data.decode()
-    assert "Autumn holidays" in client.get(f"/ics?token={core.settings['token']}").data.decode()
+    assert "Autumn holidays" in client.get(f"/ics?token={cfg.settings['token']}").data.decode()
 
 
 def test_update_now(client, fetched):
     answers, _ = fetched
     answers.append(answer(holidays()))
     add(client, url=SECRET_URL, name="Holidays")
-    source = core.settings["sources"][-1]
+    source = cfg.settings["sources"][-1]
     answers.append(requests.Timeout(SECRET_URL))
     r = client.post("/settings/sources", data={"refresh": source["id"]}, headers=ORIGIN, follow_redirects=True)
     assert "The server did not answer in time." in r.data.decode() or "Der Server" in r.data.decode()
@@ -103,7 +103,7 @@ def test_each_url_on_its_own_interval(client, fetched):
     answers, get = fetched
     answers.append(answer(holidays()))
     add(client, url=SECRET_URL, interval="60")
-    source = core.settings["sources"][-1]
+    source = cfg.settings["sources"][-1]
     last = sync.state["sources"][source["id"]]["last_run"]
     sync.refresh_due(last + 59 * 60)
     assert get.call_count == 1
@@ -112,22 +112,22 @@ def test_each_url_on_its_own_interval(client, fetched):
     assert get.call_count == 2
     assert "Winter holidays" in [e["title"] for e in calendars.occurrences(TODAY, TODAY + timedelta(days=5), [source["id"]])]
     client.post("/settings/calendars", data={f"interval_{source['id']}": "9999", f"homepage_{source['id']}": "1"}, headers=ORIGIN)
-    assert core.settings["sources"][-1]["interval_minutes"] == 1440
+    assert cfg.settings["sources"][-1]["interval_minutes"] == 1440
 
 
 def test_remove(client, fetched):
     use_calendar(code="fam123")
     add(client, file=holidays())
-    source = core.settings["sources"][-1]
+    source = cfg.settings["sources"][-1]
     assert client.post("/settings/sources", data={"remove": "fam123"}, headers=ORIGIN).status_code == 404   # TimeTree's stay
     client.post("/settings/sources", data={"remove": source["id"]}, headers=ORIGIN)
-    assert [s["id"] for s in core.settings["sources"]] == ["fam123"] and not core.calendar_file(source["id"]).exists()
+    assert [s["id"] for s in cfg.settings["sources"]] == ["fam123"] and not core.calendar_file(source["id"]).exists()
 
 
 def test_public_feed_of_a_file_calendar(client):
     add(client, file=holidays())
-    source = core.settings["sources"][-1]
-    core.settings["public_areas"] = ["ics"]
+    source = cfg.settings["sources"][-1]
+    cfg.settings["public_areas"] = ["ics"]
     r = client.get(f"/ics/{source['id']}?token={source['token']}", environ_overrides=PUBLIC)
     assert r.status_code == 200 and b"Autumn holidays" in r.data
 
@@ -137,7 +137,7 @@ def test_backup_keeps_uploaded_calendars(client, fetched):
     answers, _ = fetched
     answers.append(answer(holidays("From the web")))
     add(client, url=SECRET_URL)
-    file_source, url_source = core.settings["sources"][-2:]
+    file_source, url_source = cfg.settings["sources"][-2:]
     raw = backup.export("long enough password")
     content = backup.read(raw, "long enough password")
     assert list(content["calendars"]) == [file_source["id"]]                 # URL calendars are fetched again
@@ -154,7 +154,7 @@ def test_backup_keeps_uploaded_calendars(client, fetched):
     "not a list",
 ])
 def test_odd_calendars_are_dropped(sources):
-    s, dirty = core.normalize({"sources": sources})
+    s, dirty = cfg.normalize({"sources": sources})
     assert dirty and all(calendars.ID.fullmatch(x["id"]) for x in s["sources"]) and len(s["sources"]) <= 1
 
 

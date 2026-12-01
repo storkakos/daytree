@@ -76,7 +76,8 @@ Cloudflare tunnel ──► :8080 (Cf-* hdrs) ├─► gunicorn (1 worker, 4 th
 | Path | Purpose |
 |---|---|
 | `app.py` | Entry point for gunicorn (`app:app`). Builds the app and starts the background threads. |
-| `daytree/core.py` | Data paths, the encryption key, encrypted files, the settings (with the choices and number ranges the settings form accepts) and the time zone. No Flask. |
+| `daytree/core.py` | Data paths, the encryption key and the encrypted files. No Flask. |
+| `daytree/settings.py` | **Every setting's default and rule** (`RULES`: flag, text with a length limit, data, number with range and step, choice, subset, color, time zone; `DEFAULTS` derives from it), migrating old keys, `load()`/`save()`, the shared `settings` dict, the time zone, `theme()`, and `change(**values)`: plain values, all checked first, applied all or none, one save, the time zone applied; a value breaking a rule raises `SettingError`. Values from storage or a backup are corrected instead (`normalize()`: numbers clamped, unknown choices back to their default); wrong types in a backup are refused (`check_types()`). A new setting gets its default and rule here, and nowhere else. The `sources` setting is the Calendars module's. No Flask. |
 | `daytree/calendars.py` | What a Calendar is: defaults, kinds (TimeTree, Uploaded, Subscribed), the id rule, creating one, normalizing stored Calendars (legacy migrations, field fallback, identity drops) and the questions the rest of the app asks (all, find, TimeTree, homepage, Combined feed), each Calendar's stored events (store, load, prune, count, the legacy unencrypted file move) and the occurrences in a date range, which carry the Calendar's name, Name tag, color and id, the commands that change Calendars (choose from the TimeTree offer, add an Uploaded or Subscribed calendar, update options from plain values, renew tokens, remove, replace all on restore; each one that drops Calendars also drops their stored events and sync status), and the feeds: the Combined feed text (UIDs kept unique, named after the Calendar when there is one), a Calendar feed after its own token check, and the `/api/calendars` listing. Python code outside it asks these instead of checking `kind` or flags; templates may still read `kind`. **It is the only code that writes Calendars:** nothing else assigns to or mutates `settings["sources"]` or writes or deletes the stored-event files (`core.py` only defines their location). `tests/test_settings.py` scans the package source and fails on a violation. New calendar code goes into this module. |
 | `daytree/auth.py` | Access control: internal and public side, shared areas, CSRF check, API and ICS tokens, padlock. |
 | `daytree/sync.py` | TimeTree login and export, calendars from files and URLs, ICS repair and the scheduler. It hands fetched events to `calendars.save()` and never touches stored-event files; `record_fetch()` notes the result of fetching a Subscribed calendar. |
@@ -118,7 +119,7 @@ Legacy `/data/settings.json` (plaintext, from an earlier iteration) is migrated 
 A backup from **Settings → Backup** (`daytree/backup.py`) is a JSON file with a readable header (`format`, `version`,
 `app`, scrypt parameters and salt) and `data`: settings, tasks and waste ICS, Fernet-encrypted with a key derived from
 the backup password. A restore refuses scrypt parameters outside what real backups use, checks every settings type,
-task and the waste calendar, and only then replaces anything; old settings formats go through `core.normalize()`.
+task and the waste calendar, and only then replaces anything; old settings formats go through `settings.normalize()`.
 
 ### HTTP routes
 
@@ -224,7 +225,7 @@ real TimeTree/Cloudflare credentials**.
 
 ### Verified for 0.33.2 (2026-12-01, pytest only; not run in the real app or on Docker)
 
-- A restore clamps numbers and resets unknown choices to their default with the limits of the settings form (`core.CHOICES`, `core.RANGES`, applied by `core.normalize()`); the homepage and `/kiosk` answer 200 after restoring `font_family: comic` (tests in `tests/test_backup.py`). Wrong types are still refused.
+- A restore clamps numbers and resets unknown choices to their default with the limits of the settings form (the rules in `daytree/settings.py`, applied by `settings.normalize()`); the homepage and `/kiosk` answer 200 after restoring `font_family: comic` (tests in `tests/test_backup.py`). Wrong types are still refused.
 
 ### Verified for 0.33.1 (2026-12-01, pytest only; not run in the real app or on Docker)
 
