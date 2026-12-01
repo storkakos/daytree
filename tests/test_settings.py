@@ -158,6 +158,38 @@ def single_writer_violations(files):
     return found
 
 
+# Only daytree/settings.py writes the shared settings (calendars.py only for Calendars, checked above).
+WRITES_SETTINGS = re.compile(
+    r"""\bsettings\[[^\]]+\]\s*(?:[-+*|&]?=(?!=)|\.(?:append|extend|insert|remove|pop|clear|sort|reverse)\b|\[[^\]]+\]\s*[-+*|&]?=(?!=))"""
+    r"""|\bsettings\.(?:update|clear|pop|popitem|setdefault|save)\("""
+    r"""|\bdel\s+(?:\w+\.)?settings\b|\b_save_new\(|\bSETTINGS_FILE\b""")
+
+
+def settings_writer_violations(files):
+    found = []
+    for f in files:
+        if f.name in ("settings.py", "calendars.py", "core.py"):
+            continue
+        for number, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+            if WRITES_SETTINGS.search(line.split("#")[0]):
+                found.append(f"{f.name}:{number}: writes settings: {line.strip()}")
+    return found
+
+
+def test_only_the_settings_module_writes_settings():
+    assert not settings_writer_violations(sorted((ROOT / "daytree").glob("*.py")))
+
+
+def test_settings_writer_scan_catches_violations(tmp_path):
+    bad = tmp_path / "other.py"
+    bad.write_text('settings["x"] = 1\nsettings.update(a)\nsettings.clear()\nsettings.save()\ndel settings["x"]\n'
+                   'settings["x"] += 1\nwrite_encrypted(SETTINGS_FILE, s)\n', encoding="utf-8")
+    assert len(settings_writer_violations([bad])) == 7
+    ok = tmp_path / "fine.py"
+    ok.write_text('x = settings["a"]\nif settings["a"] == 1:\n    settings.get("b")\n', encoding="utf-8")
+    assert not settings_writer_violations([ok])
+
+
 def test_only_the_calendars_module_writes_calendars():
     assert not single_writer_violations(sorted((ROOT / "daytree").glob("*.py")))
 
