@@ -424,7 +424,7 @@ docker exec -i daytree python - < tests/port_check.py
 | `pytest` | Python 3.15; Linux for file modes and the tunnel | Encryption, settings, the homepage data, ICS repair, tunnel handling, and a table of every route by side, shared area and token. TimeTree, `cloudflared` and the web services are mocked. |
 | `tests/port_check.py` | Running container, nothing shared through the tunnel | Requests with and without Cloudflare headers against real gunicorn, and that port 8081 is closed. |
 
-`port_check.py` prints `ALL OK` on success. [`AGENT.md`](AGENT.md) contains the specification, the design decisions and the
+`port_check.py` prints `ALL OK` on success. [`AGENTS.md`](AGENTS.md) contains the specification, the design decisions and the
 verification status.
 
 | Branch | Purpose |

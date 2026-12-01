@@ -1,4 +1,4 @@
-# AGENT.md — instructions for the implementing AI agent
+# AGENTS.md — instructions for the implementing AI agent
 
 Read this file completely before touching anything. It is the single source of truth for what this
 repository must do, what has already been built and what has **not** been verified. Planned work is
@@ -365,3 +365,19 @@ calendar, and a choice of which calendars appear on the homepage.
 - Anyone with both `/data` and `/secrets` (or the running container) can decrypt the settings — the password
   must be recoverable because the TimeTree API needs it.
 - Only the *event preview* in the dashboard is limited to the next 60 days / 15 entries; the ICS file contains everything the exporter returns.
+
+---
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in this repo's GitHub Issues (`storkakos/daytree`), managed with the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default triage labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one root `GLOSSARY.md` and `docs/adr/`, created lazily. See `docs/agents/domain.md`.
