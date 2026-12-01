@@ -14,7 +14,7 @@ from icalendar import Calendar
 
 from daytree import VERSION, calendars
 from daytree.core import TASKS_FILE, WASTE_FILE, read_encrypted, write_encrypted
-from daytree.settings import SettingError, apply_timezone, check_types, normalize, settings
+from daytree.settings import SettingError, apply_timezone, check_types, normalize, replace, settings
 
 FORMAT = "daytree-backup"
 FORMAT_VERSION = 1
@@ -112,8 +112,7 @@ def restore(content):
     """Replace settings, tasks and the waste calendar with checked content from read()."""
     new, _ = normalize(content["settings"])
     chosen = new.pop("sources")
-    settings.clear()
-    settings.update(new)
+    replace(new)
     calendars.replace_all(chosen)       # saves the settings, drops the old Calendars with their data
     write_encrypted(TASKS_FILE, content["tasks"])
     if content["waste"] is None:

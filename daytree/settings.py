@@ -251,6 +251,13 @@ def change(**values):
     apply_timezone()
 
 
+def replace(new):
+    """Replace every setting with the normalized dict new (a restore), in place. Does not save: the restore goes on
+    to calendars.replace_all(), which saves."""
+    settings.clear()
+    settings.update(new)
+
+
 settings = load()      # changed in place only, so every module shares the same dict
 
 
