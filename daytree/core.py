@@ -52,5 +52,5 @@ def read_encrypted(path):
     return json.loads(FERNET.decrypt(path.read_bytes()))
 
 
-def calendar_file(source_id):
-    return CALENDAR_DIR / f"{source_id}.enc"
+def calendar_file(calendar_id):
+    return CALENDAR_DIR / f"{calendar_id}.enc"

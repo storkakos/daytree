@@ -2,7 +2,7 @@
 {% block content %}
   {% set menu = [
     ('sync', 'TimeTree', _("Last sync failed") if state.ok is false else ''),
-    ('calendars', _("Calendars"), s.sources|length), ('display', _("Display"), ''), ('weather', _("Weather"), ''),
+    ('calendars', _("Calendars"), s.calendars|length), ('display', _("Display"), ''), ('weather', _("Weather"), ''),
     ('background', _("Background"), ''), ('waste', _("Waste collection"), ''), ('notify', _("Notifications"), ''),
     ('tunnel', _("Cloudflare tunnel"), _(tunnel.status|capitalize)), ('security', _("Security"), ''), ('backup', _("Backup"), ''),
   ] %}
@@ -43,9 +43,9 @@
   <form method="post" action="{{ url_for('admin.settings_save') }}" class="group" data-group="sync">
     <h2>{{ _("Calendar and sync") }}</h2>
     <div class="card">
-      {% if s.calendars %}
+      {% if s.timetree_offer %}
       <input type="hidden" name="calendars_form" value="1">
-      {% for c in s.calendars %}
+      {% for c in s.timetree_offer %}
       <label class="row option">
         <input type="checkbox" name="calendar" value="{{ c.code }}" {{ 'checked' if c.code in s.timetree_codes }}>
         <div><strong>{{ c.name }}</strong><small>{{ c.code }}</small></div>
@@ -75,10 +75,10 @@
     <p>{{ _("Very short intervals may get you rate-limited by TimeTree.") }}</p>
   </form>
 
-  {% if s.sources %}
+  {% if s.calendars %}
   <form method="post" action="{{ url_for('admin.settings_calendars') }}" class="group" data-group="calendars" id="calendars-form">
     <h2>{{ _("Calendars") }}</h2>
-    {% for c in s.sources %}
+    {% for c in s.calendars %}
     <div class="card">
       <div class="row">
         <label class="rename" for="name_{{ c.id }}" title="{{ _('Rename') }}">

@@ -26,7 +26,7 @@ def calendar():
 
 def test_calendars(client, calendar):
     assert client.get("/api/calendars").get_json() == {"calendars": [{"id": "fam123", "name": "Family", "color": None}]}
-    cfg.settings["sources"] = []
+    cfg.settings["calendars"] = []
     assert client.get("/api/calendars").get_json() == {"calendars": []}
 
 

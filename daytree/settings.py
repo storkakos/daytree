@@ -2,7 +2,7 @@
 
 A rule says what a value may be. A person's input that breaks a rule is refused (SettingError); a value from storage
 or a backup is corrected instead: numbers are clamped, unknown choices fall back to their default. Calendars are the
-Calendars module's: the setting `sources` is only normalized by it. No Flask in here.
+Calendars module's: the setting `calendars` is only normalized by it. No Flask in here.
 """
 import json
 import os
@@ -55,8 +55,8 @@ def _choice(default, *options):
 
 RULES = {
     "email": _text(), "password": _text(),
-    "calendars": _data([]),            # [{"name": ..., "code": ...}] TimeTree offers, from the last login
-    "sources": _data([]),              # the calendars Daytree syncs, shows and serves; see calendars.new()
+    "timetree_offer": _data([]),       # [{"name": ..., "code": ...}] the TimeTree offer, from the last sign-in
+    "calendars": _data([]),            # the Calendars Daytree syncs, shows and serves; see calendars.new()
     "interval_minutes": _number(180, 30, 1440, step=30),
     "token": _text(),                  # token embedded in the ICS URL
     "public_areas": Rule("subset", [], options=PUBLIC_AREAS),   # for requests through the tunnel; empty = only /ping
@@ -185,13 +185,19 @@ def normalize(stored):
     """Stored settings with defaults for missing keys, old formats brought up to date and values corrected.
     Also used for backups. Returns the settings and whether they differ from what was stored."""
     s = json.loads(json.dumps(DEFAULTS))
-    s.update(stored)
     dirty = False
+    if "timetree_offer" not in stored and ("sources" in stored or "calendars" in stored):
+        # up to 0.33.5: `sources` held the Calendars and `calendars` the TimeTree offer
+        stored = dict(stored)
+        stored["timetree_offer"] = stored.pop("calendars", [])
+        stored["calendars"] = stored.pop("sources", [])
+        dirty = True
+    s.update(stored)
     if "public_mode" in s:      # up to 0.15: one mode instead of areas
         s["public_areas"] = {"ics": ["ics"], "dashboard": ["ics", "homepage"]}.get(s.pop("public_mode"), [])
         dirty = True
     for key in RULES:
-        if key == "sources":
+        if key == "calendars":
             continue            # the Calendars module's
         value = s[key]
         fixed = _corrected(key, value)
@@ -243,7 +249,7 @@ def change(**values):
     (SettingError names the setting that broke its rule). Saves once and applies the time zone."""
     new = {}
     for key, value in values.items():
-        if key not in RULES or key == "sources":
+        if key not in RULES or key == "calendars":
             raise SettingError(key)
         new[key] = _valid(key, value)
     settings.update(new)

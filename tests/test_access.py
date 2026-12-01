@@ -206,7 +206,7 @@ def test_static_files_belong_to_the_homepage(stubbed, areas, expected):
 def test_every_route_is_in_the_tables():
     rules = {(m, r.rule) for r in app.url_map.iter_rules() if r.endpoint != "static" for m in r.methods - {"HEAD", "OPTIONS"}}
     names = {"/api/tasks/1": "/api/tasks/<task_id>", "/api/calendars/fam123/": "/api/calendars/<calendar_id>/",
-             "/ics/fam123": "/ics/<source_id>"}
+             "/ics/fam123": "/ics/<calendar_id>"}
     listed = set()
     for method, path in TABLE:
         path = path.split("?")[0]
@@ -257,7 +257,7 @@ def test_public_homepage_reveals_nothing(client):
     assert cfg.settings["token"].encode() not in page and b"/settings" not in page and b"Sync now" not in page
     assert b"/api/tasks" not in page and b'id="gear"' not in page and b'id="tasks"' not in page and b"Private Name" not in page
     assert client.get("/api/config", environ_overrides=PUBLIC).get_json()["name"] == ""
-    cfg.settings["sources"] = []
+    cfg.settings["calendars"] = []
     assert b'id="setup"' not in client.get("/", environ_overrides=PUBLIC).data       # the setup is never shown publicly
     assert cfg.settings["token"].encode() in client.get("/settings").data            # the internal view shows the URL
 

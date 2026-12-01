@@ -13,7 +13,7 @@ def test_every_setting_has_a_rule_and_a_default_that_follows_it():
     assert set(cfg.RULES) == set(cfg.DEFAULTS)
     for key, rule in cfg.RULES.items():
         assert rule.kind in {"flag", "text", "data", "number", "choice", "subset", "color", "colors", "url", "timezone", "tunnel_token", "hostname"}, key
-        if key != "sources":
+        if key != "calendars":
             assert cfg._valid(key, copy.deepcopy(rule.default)) == rule.default, key
         if rule.kind == "number":
             assert rule.low <= rule.default <= rule.high, key
@@ -59,7 +59,7 @@ def test_text_is_cut_and_flags_must_be_flags():
 
 
 def test_unknown_settings_and_calendars_are_not_changed_here():
-    for key in ("nonsense", "sources"):
+    for key in ("nonsense", "calendars"):
         with pytest.raises(cfg.SettingError):
             cfg.change(**{key: []})
 

@@ -9,7 +9,7 @@ from conftest import use_calendar
 
 
 def _set(*cals):
-    cfg.settings["sources"] = list(cals)
+    cfg.settings["calendars"] = list(cals)
 
 
 def test_new_calendar_has_the_defaults_and_its_own_token():
@@ -40,21 +40,21 @@ def test_helper_adds_through_the_module():
     assert calendars.find("fam123") is cal and cal["kind"] == "timetree"
 
 
-def _normalize(sources, **extra):
-    s = {"sources": sources, **extra}
+def _normalize(cals, **extra):
+    s = {"timetree_offer": [], "calendars": cals, **extra}
     return s, calendars.normalize(s)
 
 
 def test_old_single_timetree_calendar_becomes_one_calendar():
     s, dirty = _normalize([], calendar_code="abc", calendar_name="Home")
-    assert dirty and [(c["id"], c["kind"], c["name"]) for c in s["sources"]] == [("abc", "timetree", "Home")]
+    assert dirty and [(c["id"], c["kind"], c["name"]) for c in s["calendars"]] == [("abc", "timetree", "Home")]
     assert "calendar_code" not in s and "calendar_name" not in s
 
 
 def test_old_global_name_tag_switch_sets_every_calendar():
     s, dirty = _normalize([{"id": "a", "kind": "timetree", "name": "A"}, {"id": "b", "kind": "file", "name": "B"}],
                           calendar_tags=True)
-    assert dirty and all(c["tag"] for c in s["sources"]) and "calendar_tags" not in s
+    assert dirty and all(c["tag"] for c in s["calendars"]) and "calendar_tags" not in s
 
 
 def test_clean_calendars_are_not_dirty():
@@ -68,21 +68,21 @@ def test_clean_calendars_are_not_dirty():
 ])
 def test_calendars_with_a_broken_identity_are_dropped(bad):
     s, dirty = _normalize([bad, {"id": "ok", "kind": "file", "name": "ok"}])
-    assert dirty and [c["id"] for c in s["sources"]] == ["ok"]
+    assert dirty and [c["id"] for c in s["calendars"]] == ["ok"]
 
 
 def test_duplicate_ids_keep_the_first():
     s, dirty = _normalize([{"id": "a", "kind": "file", "name": "1"}, {"id": "a", "kind": "file", "name": "2"}])
-    assert dirty and [c["name"] for c in s["sources"]] == ["1"]
+    assert dirty and [c["name"] for c in s["calendars"]] == ["1"]
 
 
 def test_wrong_typed_fields_fall_back_and_intervals_snap_to_the_grid():
     s, dirty = _normalize([{"id": "a", "kind": "url", "name": "x", "url": "https://e.com/a", "color": 5, "feed": "yes",
                             "homepage": None, "tag": 1, "token": 7, "interval_minutes": 100}])
-    c = s["sources"][0]
+    c = s["calendars"][0]
     assert dirty and c["color"] == "" and c["feed"] is True and c["homepage"] is True and c["tag"] is False
     assert isinstance(c["token"], str) and c["token"] and c["interval_minutes"] == 90
-    assert _normalize([{"id": "a", "kind": "url", "name": "x", "url": "u", "interval_minutes": True}])[0]["sources"][0][
+    assert _normalize([{"id": "a", "kind": "url", "name": "x", "url": "u", "interval_minutes": True}])[0]["calendars"][0][
         "interval_minutes"] == calendars.URL_MINUTES
 
 
