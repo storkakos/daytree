@@ -2,6 +2,7 @@
 import json
 import urllib.request
 
+from daytree import status
 from daytree.settings import LANGUAGES, needs_setup, settings
 from daytree.i18n import translate
 
@@ -30,18 +31,19 @@ def send(title, message):
         return False
 
 
-def after_sync(state):
-    """One message when syncs start failing and one when they work again. The error itself is not sent, because it
-    can contain account details; the settings show it."""
-    if not settings["notify_url"] or needs_setup():
-        state["alerted"] = False
+def after_sync():
+    """One message when syncs start failing and one when they work again; the sync status decides when one is due and
+    remembers a delivered one. The error itself is not sent, because it can contain account details; the settings
+    show it."""
+    due = status.notice_due(bool(settings["notify_url"]) and not needs_setup())
+    if due == "failure":
+        sent = send(_("Daytree: sync failed"), _("TimeTree could not be synced. The homepage keeps showing the last events."))
+    elif due == "recovery":
+        sent = send(_("Daytree: sync works again"), _("TimeTree is synced again."))
+    else:
         return
-    if state["ok"] is False and not state.get("alerted"):
-        if send(_("Daytree: sync failed"), _("TimeTree could not be synced. The homepage keeps showing the last events.")):
-            state["alerted"] = True
-    elif state["ok"] and state.get("alerted"):
-        if send(_("Daytree: sync works again"), _("TimeTree is synced again.")):
-            state["alerted"] = False
+    if sent:
+        status.delivered(due)
 
 
 def test():

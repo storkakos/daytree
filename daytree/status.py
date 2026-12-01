@@ -1,6 +1,7 @@
 """Sync status: the result of the last TimeTree sync and of each Calendar's last fetch, kept in memory and stored in
-`state.json`. Sync, the refresh and the Calendars module record results here and readers ask for a summary. The
-notification flag lives in the same file for now and is handled by `notify`. No Flask."""
+`state.json`. Sync, the refresh and the Calendars module record results here and readers ask for a summary. It also
+answers how stale the events are and whether a failure or recovery notice is due, and keeps the flag that remembers a
+delivered notice. Wording and sending stay with the homepage and `notify`. No Flask."""
 import copy
 import json
 from datetime import datetime, timezone
@@ -67,6 +68,38 @@ def forget(calendar_id):
     """Drops a Calendar's status."""
     state.get("sources", {}).pop(calendar_id, None)
     save()
+
+
+def staleness(interval_minutes, when=None):
+    """How out of date the events may be: None while they are fresh, ("never", 0) when the last sync failed before any
+    success, else ("age", minutes) when the last sync failed or the last success is older than two sync intervals
+    plus half an hour."""
+    last = state["last_success"]
+    if last is None:
+        return ("never", 0) if state["ok"] is False else None
+    age = ((when or now()) - datetime.fromisoformat(last)).total_seconds()
+    if state["ok"] is not False and age < interval_minutes * 120 + 1800:
+        return None
+    return "age", max(1, int(age // 60))
+
+
+def notice_due(enabled):
+    """"failure" or "recovery" when that notice should be sent now, else None. One of each per outage; a notice that
+    was not delivered is due again. Without an address or setup (`enabled` False) nothing is due and the memory of a
+    delivered notice is cleared."""
+    if not enabled:
+        state["alerted"] = False
+        return None
+    if state["ok"] is False and not state.get("alerted"):
+        return "failure"
+    if state["ok"] and state.get("alerted"):
+        return "recovery"
+    return None
+
+
+def delivered(notice):
+    """Remembers that a "failure" or "recovery" notice was delivered."""
+    state["alerted"] = notice == "failure"
 
 
 def summary():

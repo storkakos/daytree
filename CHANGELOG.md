@@ -7,6 +7,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.33.9] - 2026-12-01
+
+Internal clean-up of how stale events and sync notices are decided; the homepage note and the notices are unchanged.
+
+### Internal
+
+- The sync-status module decides how stale the events are and whether a failure or recovery notice is due, and keeps the flag that remembers a delivered notice. The homepage only words the note and `notify` only sends (#118).
+
 ## [0.33.8] - 2026-12-01
 
 Internal clean-up of how each Calendar's fetch status is kept; nothing looks different.
@@ -433,6 +441,7 @@ First public beta. Tested end to end with a real TimeTree account, a Cloudflare 
 - Behavior after a Cloudflare tunnel token is revoked has not been tested.
 
 [Unreleased]: https://github.com/storkakos/daytree/compare/v0.33.0...dev
+[0.33.9]: https://github.com/storkakos/daytree/compare/v0.33.8...v0.33.9
 [0.33.8]: https://github.com/storkakos/daytree/compare/v0.33.7...v0.33.8
 [0.33.7]: https://github.com/storkakos/daytree/compare/v0.33.6...v0.33.7
 [0.33.6]: https://github.com/storkakos/daytree/compare/v0.33.5...v0.33.6
