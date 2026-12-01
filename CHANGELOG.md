@@ -7,6 +7,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.33.2] - 2026-12-01
+
+Restoring a backup now keeps settings within the values the settings form allows, so the homepage no longer breaks.
+
+### Fixed
+
+- A restore clamps numbers (such as days ahead or clock size) to their allowed range and resets unknown choices (such as the font or appearance) to their default. Values of the wrong type are still refused.
+
 ## [0.33.1] - 2026-12-01
 
 Restoring a backup now checks calendars as thoroughly as the other settings do.
@@ -375,6 +383,7 @@ First public beta. Tested end to end with a real TimeTree account, a Cloudflare 
 - Behavior after a Cloudflare tunnel token is revoked has not been tested.
 
 [Unreleased]: https://github.com/storkakos/daytree/compare/v0.33.0...dev
+[0.33.2]: https://github.com/storkakos/daytree/compare/v0.33.1...v0.33.2
 [0.33.1]: https://github.com/storkakos/daytree/compare/v0.33.0...v0.33.1
 [0.33.0]: https://github.com/storkakos/daytree/compare/v0.32.0...v0.33.0
 [0.32.0]: https://github.com/storkakos/daytree/compare/v0.31.1...v0.32.0

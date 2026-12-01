@@ -1,6 +1,7 @@
 """Storage: data paths, the encryption key, encrypted files, the settings and the time zone. No Flask in here."""
 import json
 import os
+import re
 import secrets
 import threading
 import time
@@ -147,6 +148,20 @@ def load_settings():
     return s
 
 
+# The values the settings form accepts: choices (the first is not always the default) and number ranges.
+CHOICES = {
+    "language": ("auto", *LANGUAGES), "appearance": ("auto", "light", "dark"), "time_format": ("24", "12"),
+    "date_style": ("long", "numeric"), "clock_style": ("digital", "analog"), "weather_unit": ("celsius", "fahrenheit"),
+    "weather_forecast": ("off", "hours", "days"), "background_type": ("photo", "color"),
+    "background_every": ("hour", "day", "fixed", "custom"),
+    "font_family": ("system", "inter", "nunito", "poppins", "lora", "playfair"),
+}
+RANGES = {
+    "background_minutes": (1, 1440), "clock_size": (50, 200), "background_blur": (0, 50), "background_brightness": (20, 100),
+    "font_size": (70, 150), "font_weight": (300, 700), "upcoming_days": (3, 14),
+}
+
+
 def normalize(stored):
     """Stored settings with defaults for missing keys and old formats brought up to date. Also used for backups.
     Returns the settings and whether they differ from what was stored."""
@@ -154,6 +169,17 @@ def normalize(stored):
     s.update(stored)
     dirty = False
     s["interval_minutes"] = clamp(s["interval_minutes"])
+    for key, allowed in CHOICES.items():
+        if s[key] not in allowed:
+            s[key] = DEFAULTS[key]
+            dirty = True
+    for key, (low, high) in RANGES.items():
+        if not low <= s[key] <= high:
+            s[key] = max(low, min(high, s[key]))
+            dirty = True
+    if not re.fullmatch(r"#[0-9a-fA-F]{6}", s["background_color"]):
+        s["background_color"] = DEFAULTS["background_color"]
+        dirty = True
     if "public_mode" in s:      # up to 0.15: one mode instead of areas
         s["public_areas"] = {"ics": ["ics"], "dashboard": ["ics", "homepage"]}.get(s.pop("public_mode"), [])
         dirty = True
