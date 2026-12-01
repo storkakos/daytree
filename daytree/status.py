@@ -1,6 +1,6 @@
-"""Sync status: the result of the last TimeTree sync, kept in memory and stored in `state.json`. Sync records its
-result here and readers ask for a summary. The per-calendar fetch results and the notification flag live in the same
-file for now and are handled by their own callers. No Flask."""
+"""Sync status: the result of the last TimeTree sync and of each Calendar's last fetch, kept in memory and stored in
+`state.json`. Sync, the refresh and the Calendars module record results here and readers ask for a summary. The
+notification flag lives in the same file for now and is handled by `notify`. No Flask."""
 import copy
 import json
 from datetime import datetime, timezone
@@ -32,6 +32,41 @@ def record(ok, message, events=None, when=None):
         state["events"] = events
     if ok:
         state["last_success"] = stamp(when)
+
+
+def record_calendar(calendar_id, format=None, error=None, when=None):
+    """Records the result of fetching a Calendar: its detected format when it worked, else the error (which must never
+    carry the Calendar's address). Returns the error or None."""
+    when = when or now()
+    result = state.setdefault("sources", {}).setdefault(calendar_id, {})
+    result["last_run"] = when.timestamp()
+    if error is None:
+        result.update(ok=True, message="OK", last_success=stamp(when), format=format)
+    else:
+        result.update(ok=False, message=error)
+    save()
+    return error
+
+
+def calendar_ids():
+    """The ids of the Calendars that have a recorded status."""
+    return set(state.get("sources", {}))
+
+
+def calendar_status(calendar_id):
+    """A copy of one Calendar's status, empty when it has none."""
+    return copy.deepcopy(state.get("sources", {}).get(calendar_id, {}))
+
+
+def last_fetch(calendar_id):
+    """When the Calendar was last fetched, as a timestamp (0 when never)."""
+    return state.get("sources", {}).get(calendar_id, {}).get("last_run", 0)
+
+
+def forget(calendar_id):
+    """Drops a Calendar's status."""
+    state.get("sources", {}).pop(calendar_id, None)
+    save()
 
 
 def summary():
