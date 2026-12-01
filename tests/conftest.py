@@ -51,7 +51,7 @@ def use_calendar(ics=None, code="fam123", name="Family", colors=None, **options)
     source = {**calendars.new("timetree", name, code), **options}
     core.settings["sources"] = [s for s in core.settings["sources"] if s["id"] != code] + [source]
     if ics is not None:
-        sync.save_calendar(code, ics, colors)
+        calendars.save(code, ics, colors)
     return source
 
 

@@ -17,7 +17,7 @@ from daytree.auth import is_public
 from daytree.core import (BACKGROUND_FILE, DEFAULTS, LANGUAGES, SECRET_KEYS, WASTE_FILE, effective_timezone, needs_setup,
                           read_encrypted, settings)
 from daytree.i18n import _, hours, language
-from daytree.sync import as_json, local_time, occurrences
+from daytree.calendars import as_json, local_time, occurrences
 from daytree.sync import state as sync_state
 
 bp = Blueprint("display", __name__)
