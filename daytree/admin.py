@@ -8,8 +8,8 @@ from flask import Blueprint, Response, abort, flash, jsonify, redirect, render_t
 from icalendar import Calendar
 
 from daytree import VERSION, auth, calendars, backup, display, notify, sync, tunnel
-from daytree.core import (DEFAULT_TZ, LANGUAGES, MAX_MINUTES, MIN_MINUTES, PUBLIC_AREAS, STEP_MINUTES, WASTE_FILE,
-                          apply_timezone, clamp, save_settings, settings, write_encrypted)
+from daytree.core import (CHOICES, DEFAULT_TZ, LANGUAGES, MAX_MINUTES, MIN_MINUTES, PUBLIC_AREAS, STEP_MINUTES, WASTE_FILE,
+                          RANGES, apply_timezone, clamp, save_settings, settings, write_encrypted)
 from daytree.i18n import _, hours
 
 bp = Blueprint("admin", __name__)
@@ -175,16 +175,17 @@ def settings_sources():
     return redirect(url_for("admin.settings_page"))
 
 
-def _number(name, low, high):
+def _number(name):
+    low, high = RANGES[name]
     try:
         return max(low, min(high, int(request.form.get(name, settings[name]))))
     except ValueError:
         abort(400)
 
 
-def _choice(name, allowed):
+def _choice(name):
     value = request.form.get(name, settings[name])
-    if value not in allowed:
+    if value not in CHOICES[name]:
         abort(400)
     return value
 
@@ -198,23 +199,23 @@ def settings_display():
         abort(400)
     new = {
         "timezone": zone, "background_color": color,
-        "language": _choice("language", ("auto", *LANGUAGES)),
-        "appearance": _choice("appearance", ("auto", "light", "dark")),
-        "time_format": _choice("time_format", ("24", "12")),
-        "date_style": _choice("date_style", ("long", "numeric")),
-        "clock_style": _choice("clock_style", ("digital", "analog")),
-        "weather_unit": _choice("weather_unit", ("celsius", "fahrenheit")),
-        "weather_forecast": _choice("weather_forecast", ("off", "hours", "days")),
-        "background_type": _choice("background_type", ("photo", "color")),
-        "background_every": _choice("background_every", (*display.BACKGROUND_SECONDS, "custom")),
-        "background_minutes": _number("background_minutes", 1, 1440),
-        "font_family": _choice("font_family", tuple(display.FONTS)),
-        "clock_size": _number("clock_size", 50, 200),
-        "background_blur": _number("background_blur", 0, 50),
-        "background_brightness": _number("background_brightness", 20, 100),
-        "font_size": _number("font_size", 70, 150),
-        "font_weight": _number("font_weight", 300, 700),
-        "upcoming_days": _number("upcoming_days", 3, 14),
+        "language": _choice("language"),
+        "appearance": _choice("appearance"),
+        "time_format": _choice("time_format"),
+        "date_style": _choice("date_style"),
+        "clock_style": _choice("clock_style"),
+        "weather_unit": _choice("weather_unit"),
+        "weather_forecast": _choice("weather_forecast"),
+        "background_type": _choice("background_type"),
+        "background_every": _choice("background_every"),
+        "background_minutes": _number("background_minutes"),
+        "font_family": _choice("font_family"),
+        "clock_size": _number("clock_size"),
+        "background_blur": _number("background_blur"),
+        "background_brightness": _number("background_brightness"),
+        "font_size": _number("font_size"),
+        "font_weight": _number("font_weight"),
+        "upcoming_days": _number("upcoming_days"),
         "tasks_enabled": bool(request.form.get("tasks_enabled")),
         "show_seconds": bool(request.form.get("show_seconds")),
         "greeting_enabled": bool(request.form.get("greeting_enabled")),

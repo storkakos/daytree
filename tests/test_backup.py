@@ -147,3 +147,29 @@ def test_restored_calendar_fields_of_the_wrong_type_fall_back():
     assert got["tag"] is False and got["homepage"] is True and got["feed"] is True and got["color"] == ""
     assert isinstance(got["token"], str) and got["token"]
     assert got["interval_minutes"] == core.clamp(calendars.URL_MINUTES)
+
+
+def test_restored_values_outside_the_allowed_ones_are_limited(client, state):
+    """Issue #109: an unknown font broke the homepage; numbers and choices follow the settings form's limits."""
+    content = {"settings": {"font_family": "comic", "upcoming_days": 999, "appearance": "neon", "time_format": "13",
+                            "clock_size": 5000, "font_weight": 1, "background_color": "red", "language": "xx"},
+               "tasks": [], "waste": None}
+    backup.restore(backup._checked(content))
+    s = core.settings
+    assert s["font_family"] == "system" and s["appearance"] == "auto" and s["time_format"] == "24"
+    assert s["language"] == "auto" and s["background_color"] == core.DEFAULTS["background_color"]
+    assert s["upcoming_days"] == 14 and s["clock_size"] == 200 and s["font_weight"] == 300
+    assert client.get("/").status_code == 200 and client.get("/kiosk").status_code == 200
+
+
+def test_restore_still_refuses_values_of_the_wrong_type():
+    with pytest.raises(backup.BackupError):
+        backup._checked({"settings": {"font_family": 5}, "tasks": [], "waste": None})
+    with pytest.raises(backup.BackupError):
+        backup._checked({"settings": {"upcoming_days": "many"}, "tasks": [], "waste": None})
+
+
+def test_choices_match_what_the_homepage_knows():
+    from daytree import display
+    assert core.CHOICES["font_family"] == tuple(display.FONTS)
+    assert core.CHOICES["background_every"] == (*display.BACKGROUND_SECONDS, "custom")
