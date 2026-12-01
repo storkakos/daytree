@@ -2,6 +2,7 @@
 the rest of the app asks about them. A Calendar is a dict in settings["sources"]; code outside this module asks it
 which Calendars are TimeTree, uploaded, subscribed, on the homepage or in the Combined feed instead of checking
 kind or flags itself. Templates may still read kind for display."""
+import hmac
 import json
 import re
 import secrets
@@ -223,3 +224,61 @@ def _occurrences(calendar, first, last):
 def as_json(events):
     """Events from occurrences() with ISO dates, ready for jsonify."""
     return [{**e, "date": e["date"].isoformat(), "end_date": e["end_date"].isoformat(), "sort": None} for e in events]
+
+
+# ---------------------------------------------------------------- feeds
+class FeedDenied(Exception):
+    """The Calendar does not exist or the token is wrong. Both look the same, so ids stay hidden."""
+
+
+def listing():
+    """The Calendars as /api/calendars lists them. TimeTree calendars keep their TimeTree code as id."""
+    return [{"id": c["id"], "name": c["name"], "color": c["color"] or None} for c in all_calendars()]
+
+
+def _combine(calendars_, name):
+    """One ICS text from several Calendars: each time zone once, and event IDs that stay unique.
+    None when none of them has stored events."""
+    stored = [(c, load(c["id"])) for c in calendars_]
+    stored = [(c, data) for c, data in stored if data]
+    if len(stored) == 1:
+        return stored[0][1]["ics"].encode()              # one Calendar is served exactly as it was synced
+    if not stored:
+        return None
+    combined = Calendar()
+    for key, value in (("VERSION", "2.0"), ("PRODID", "-//Daytree//EN"), ("CALSCALE", "GREGORIAN"),
+                       ("METHOD", "PUBLISH"), ("X-WR-CALNAME", name)):
+        combined[key] = value
+    zones, events, uids = {}, [], set()
+    for calendar, data in stored:
+        try:
+            cal = Calendar.from_ical(data["ics"])
+        except ValueError:
+            continue
+        for component in cal.subcomponents:
+            if component.name == "VTIMEZONE":
+                zones.setdefault(str(component.get("TZID")), component)
+            elif component.name == "VEVENT":
+                uid = str(component.get("UID", ""))
+                if uid in uids:
+                    component["UID"] = uid = f"{uid}-{calendar['id']}"
+                uids.add(uid)
+                events.append(component)
+    for component in [*zones.values(), *events]:
+        combined.add_component(component)
+    return combined.to_ical()
+
+
+def combined_feed_text():
+    """The Combined feed: every Calendar with its feed switched on. Named after the Calendar when there is only one."""
+    feed = combined_feed()
+    return _combine(feed, feed[0]["name"] if len(feed) == 1 else "Daytree")
+
+
+def feed_text(calendar_id, token):
+    """One Calendar's feed after checking its own token. Raises FeedDenied for an unknown Calendar or a wrong or
+    missing token; returns None when it has no stored events yet."""
+    calendar = find(calendar_id)
+    if not calendar or not hmac.compare_digest(token or "", calendar["token"]):
+        raise FeedDenied(calendar_id)
+    return _combine([calendar], calendar["name"])

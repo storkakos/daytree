@@ -77,13 +77,13 @@ Cloudflare tunnel ──► :8080 (Cf-* hdrs) ├─► gunicorn (1 worker, 4 th
 |---|---|
 | `app.py` | Entry point for gunicorn (`app:app`). Builds the app and starts the background threads. |
 | `daytree/core.py` | Data paths, the encryption key, encrypted files, the settings and the time zone. No Flask. |
-| `daytree/calendars.py` | What a Calendar is: defaults, kinds (TimeTree, Uploaded, Subscribed), the id rule, creating one, normalizing stored Calendars (legacy migrations, field fallback, identity drops) and the questions the rest of the app asks (all, find, TimeTree, homepage, Combined feed), each Calendar's stored events (store, load, prune, count, the legacy unencrypted file move) and the occurrences in a date range, which carry the Calendar's name, Name tag, color and id. Python code outside it asks these instead of checking `kind` or flags; templates may still read `kind`. |
+| `daytree/calendars.py` | What a Calendar is: defaults, kinds (TimeTree, Uploaded, Subscribed), the id rule, creating one, normalizing stored Calendars (legacy migrations, field fallback, identity drops) and the questions the rest of the app asks (all, find, TimeTree, homepage, Combined feed), each Calendar's stored events (store, load, prune, count, the legacy unencrypted file move) and the occurrences in a date range, which carry the Calendar's name, Name tag, color and id, and the feeds: the Combined feed text (UIDs kept unique, named after the Calendar when there is one), a Calendar feed after its own token check, and the `/api/calendars` listing. Python code outside it asks these instead of checking `kind` or flags; templates may still read `kind`. |
 | `daytree/auth.py` | Access control: internal and public side, shared areas, CSRF check, API and ICS tokens, padlock. |
 | `daytree/sync.py` | TimeTree login and export, calendars from files and URLs, ICS repair and the scheduler. It hands fetched events to `calendars.save()` and never touches stored-event files. |
 | `daytree/pages.py` | Events from a Contao calendar month view (school websites without a subscription): event links whose title carries the date, following the next-month link on the same server for `MONTHS`. `sync.fetch_url()` uses it when an address is not an ICS file. |
 | `daytree/tunnel.py` | The `cloudflared` supervisor. |
 | `daytree/display.py` | The homepage, `/kiosk` and their data: config, events, weather, background photos, waste bins. |
-| `daytree/api.py` | Tasks API, `/api/status`, `/ping`, `/ics` (all calendars switched on for the feed, combined) and `/ics/<id>` (one calendar, its own token); `/calendar.ics` redirects to `/ics`. |
+| `daytree/api.py` | Tasks API, `/api/status`, `/ping`, `/ics` and `/ics/<id>` (the routes only map HTTP to `calendars.combined_feed_text()` and `calendars.feed_text()`); `/calendar.ics` redirects to `/ics`. |
 | `daytree/admin.py` | The settings pages and their forms. |
 | `daytree/web.py` | Builds the Flask app from the areas above, registers the access guard and starts the threads. |
 | `daytree/i18n.py` | German translations (English strings are the keys) and the language of a request. |
