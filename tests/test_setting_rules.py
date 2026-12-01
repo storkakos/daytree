@@ -12,7 +12,7 @@ from daytree import core, display, settings as cfg
 def test_every_setting_has_a_rule_and_a_default_that_follows_it():
     assert set(cfg.RULES) == set(cfg.DEFAULTS)
     for key, rule in cfg.RULES.items():
-        assert rule.kind in {"flag", "text", "data", "number", "choice", "subset", "color", "colors", "url", "timezone"}, key
+        assert rule.kind in {"flag", "text", "data", "number", "choice", "subset", "color", "colors", "url", "timezone", "tunnel_token", "hostname"}, key
         if key != "sources":
             assert cfg._valid(key, copy.deepcopy(rule.default)) == rule.default, key
         if rule.kind == "number":

@@ -24,9 +24,12 @@ LANGUAGES = ("en", "de")
 DEFAULT_TZ = os.environ.get("TZ", "")                      # from docker-compose / .env
 COLOR = re.compile(r"#[0-9a-fA-F]{6}")
 URL = re.compile(r"https?://\S+")
+TUNNEL_TOKEN = re.compile(r"eyJ[A-Za-z0-9+/_=\-]+")
+HOSTNAME = re.compile(r"[a-z0-9]([a-z0-9.\-]*[a-z0-9])?")
 
 # kind: flag | text (limit = longest) | data (a list, dict or number whose content is checked elsewhere)
 #       | number (low, high, step) | choice (options) | subset (options) | color | colors (name -> color) | url | timezone
+#       | tunnel_token | hostname (both may be empty)
 Rule = namedtuple("Rule", "kind default options limit low high step", defaults=(None,) * 4 + (1,))
 
 
@@ -57,7 +60,7 @@ RULES = {
     "interval_minutes": _number(180, 30, 1440, step=30),
     "token": _text(),                  # token embedded in the ICS URL
     "public_areas": Rule("subset", [], options=PUBLIC_AREAS),   # for requests through the tunnel; empty = only /ping
-    "public_hostname": _text(), "tunnel_enabled": _flag(False), "tunnel_token": _text(),
+    "public_hostname": Rule("hostname", ""), "tunnel_enabled": _flag(False), "tunnel_token": Rule("tunnel_token", ""),
     "lock_hash": _text(),              # scrypt hash of the settings padlock password
     "notify_url": Rule("url", "", limit=500),             # ntfy topic or webhook for sync failures; the URL itself is the secret
     "notify_format": _choice("ntfy", "ntfy", "json"),
@@ -155,6 +158,10 @@ def _valid(key, value):
     if rule.kind == "colors" and not all(COLOR.fullmatch(c) for c in value.values()):
         raise SettingError(key)
     if rule.kind == "url" and value and (len(value) > rule.limit or not URL.fullmatch(value)):
+        raise SettingError(key)
+    if rule.kind == "tunnel_token" and value and not TUNNEL_TOKEN.fullmatch(value):
+        raise SettingError(key)
+    if rule.kind == "hostname" and value and not HOSTNAME.fullmatch(value):
         raise SettingError(key)
     if rule.kind == "timezone" and value and value not in available_timezones():
         raise SettingError(key)

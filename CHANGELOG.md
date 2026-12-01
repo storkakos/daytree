@@ -7,6 +7,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.33.4] - 2026-12-01
+
+Internal clean-up of how security settings are checked and saved; nothing looks or behaves differently.
+
+### Internal
+
+- The tunnel, padlock password and API token forms, and the API token's "last used" date, change settings only through the settings module (#114). The tunnel token format and the host name are checked by its rules.
+
 ## [0.33.3] - 2026-12-01
 
 Internal clean-up of how settings are checked and saved; nothing looks or behaves differently.
@@ -392,6 +400,7 @@ First public beta. Tested end to end with a real TimeTree account, a Cloudflare 
 - Behavior after a Cloudflare tunnel token is revoked has not been tested.
 
 [Unreleased]: https://github.com/storkakos/daytree/compare/v0.33.0...dev
+[0.33.4]: https://github.com/storkakos/daytree/compare/v0.33.3...v0.33.4
 [0.33.3]: https://github.com/storkakos/daytree/compare/v0.33.2...v0.33.3
 [0.33.2]: https://github.com/storkakos/daytree/compare/v0.33.1...v0.33.2
 [0.33.1]: https://github.com/storkakos/daytree/compare/v0.33.0...v0.33.1
