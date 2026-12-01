@@ -141,14 +141,12 @@ def freshness():
     than two sync intervals. Empty while everything is fresh."""
     if needs_setup():
         return ""
-    sync_state = status.summary()
-    last = sync_state["last_success"]
-    if last is None:
-        return _("Calendar not updated yet") if sync_state["ok"] is False else ""
-    age = (datetime.now(timezone.utc) - datetime.fromisoformat(last)).total_seconds()
-    if sync_state["ok"] is not False and age < settings["interval_minutes"] * 120 + 1800:
+    stale = status.staleness(settings["interval_minutes"])
+    if stale is None:
         return ""
-    minutes = max(1, int(age // 60))
+    if stale[0] == "never":
+        return _("Calendar not updated yet")
+    minutes = stale[1]
     if minutes < 120:
         return _("Last updated {count} min ago").format(count=minutes)
     if minutes < 48 * 60:

@@ -25,15 +25,54 @@ def synced(minutes_ago, ok=True):
     status.state.update(ok=ok, last_success=when.isoformat(timespec="seconds"))
 
 
-@pytest.mark.parametrize("minutes, ok, note", [
-    (10, True, ""), (6 * 60 + 29, True, ""),                       # within two intervals plus half an hour
-    (6 * 60 + 31, True, "Last updated 6 h ago"),
-    (20, False, "Last updated 20 min ago"),                        # a failed sync shows at once
-    (3 * 24 * 60, False, "Last updated 3 days ago"),
+def test_freshness_note_over_http(client):
+    synced(20, False)
+    assert client.get("/api/events", headers={"Accept-Language": "en"}).get_json()["stale"] == "Last updated 20 min ago"
+    synced(10, True)
+    assert client.get("/api/events").get_json()["stale"] == ""
+
+
+NOW = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
+
+
+def at(minutes_ago, ok):
+    status.state.update(ok=ok, last_success=(NOW - timedelta(minutes=minutes_ago)).isoformat(timespec="seconds"))
+
+
+@pytest.mark.parametrize("minutes, ok, expected", [
+    (10, True, None), (6 * 60 + 29, True, None),
+    (6 * 60 + 31, True, ("age", 391)),
+    (20, False, ("age", 20)),
+    (3 * 24 * 60, False, ("age", 4320)),
 ])
-def test_freshness(client, minutes, ok, note):
-    synced(minutes, ok)
-    assert client.get("/api/events", headers={"Accept-Language": "en"}).get_json()["stale"] == note
+def test_staleness(minutes, ok, expected):
+    at(minutes, ok)
+    assert status.staleness(180, when=NOW) == expected
+
+
+def test_staleness_before_the_first_success():
+    status.state.update(ok=None, last_success=None)
+    assert status.staleness(180, when=NOW) is None
+    status.state["ok"] = False
+    assert status.staleness(180, when=NOW) == ("never", 0)
+
+
+def test_notice_sequence():
+    status.state.update(ok=False, alerted=False)
+    assert status.notice_due(True) == "failure"
+    status.delivered("failure")
+    assert status.notice_due(True) is None
+    status.state["ok"] = True
+    assert status.notice_due(True) == "recovery"
+    status.delivered("recovery")
+    assert status.notice_due(True) is None
+    status.state["ok"] = False
+    assert status.notice_due(True) == "failure"      # a not delivered notice stays due
+
+
+def test_nothing_due_without_address_or_setup():
+    status.state.update(ok=False, alerted=True)
+    assert status.notice_due(False) is None and status.state["alerted"] is False
 
 
 def test_freshness_before_the_first_success(client):
@@ -68,7 +107,7 @@ def sent(monkeypatch):
 
 def run(ok):
     status.state["ok"] = ok
-    notify.after_sync(status.state)
+    notify.after_sync()
 
 
 def test_one_message_per_failure_and_one_on_recovery(sent):

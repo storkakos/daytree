@@ -127,7 +127,7 @@ def run_sync():
         else:
             status.record(True, "OK", events=calendars.count_events())
     finally:
-        notify.after_sync(status.state)
+        notify.after_sync()
         status.save()
         lock.release()
 
