@@ -7,6 +7,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.33.3] - 2026-12-01
+
+Internal clean-up of how settings are checked and saved; nothing looks or behaves differently.
+
+### Internal
+
+- Every setting's rule now lives in one settings module (#112).
+- The sign-in, sync interval, waste collection and notification forms change settings only through that module (#113).
+
 ## [0.33.2] - 2026-12-01
 
 Restoring a backup now keeps settings within the values the settings form allows, so the homepage no longer breaks.
@@ -383,6 +392,7 @@ First public beta. Tested end to end with a real TimeTree account, a Cloudflare 
 - Behavior after a Cloudflare tunnel token is revoked has not been tested.
 
 [Unreleased]: https://github.com/storkakos/daytree/compare/v0.33.0...dev
+[0.33.3]: https://github.com/storkakos/daytree/compare/v0.33.2...v0.33.3
 [0.33.2]: https://github.com/storkakos/daytree/compare/v0.33.1...v0.33.2
 [0.33.1]: https://github.com/storkakos/daytree/compare/v0.33.0...v0.33.1
 [0.33.0]: https://github.com/storkakos/daytree/compare/v0.32.0...v0.33.0

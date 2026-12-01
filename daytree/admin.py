@@ -10,7 +10,7 @@ from icalendar import Calendar
 from daytree import VERSION, auth, calendars, backup, display, notify, sync, tunnel
 from daytree import settings as setting_rules
 from daytree.core import WASTE_FILE, write_encrypted
-from daytree.settings import DEFAULT_TZ, LANGUAGES, PUBLIC_AREAS, SettingError, clamp, settings
+from daytree.settings import DEFAULT_TZ, LANGUAGES, PUBLIC_AREAS, SettingError, settings
 from daytree.settings import save as save_settings
 from daytree.i18n import _, hours
 
@@ -79,14 +79,16 @@ def settings_login():
     except Exception as e:  # noqa: BLE001
         flash(_("Login failed: {error}").format(error=str(e)[:200]), "err")
         return _back()
-    settings.update(email=email, password=password, calendars=cals)
+    try:
+        setting_rules.change(email=email, password=password, calendars=cals)
+    except SettingError:
+        abort(400)
     if request.form.get("setup"):
         calendars.choose_timetree(cals, set())                         # the setup asks for the calendar next
     else:
         # calendars TimeTree no longer offers drop out; if none is left, the first one is preselected
         codes = {s["id"] for s in calendars.timetree()} & {c["code"] for c in cals}
         calendars.choose_timetree(cals, codes or {c["code"] for c in cals[:1]})
-    save_settings()
     flash(_("Signed in. {count} calendars found.").format(count=len(cals)), "ok")
     return _back()
 
@@ -95,7 +97,7 @@ def settings_login():
 def settings_save():
     """Save the calendar selection and the sync interval. The setup sends one calendar_code, the settings a list."""
     try:
-        settings["interval_minutes"] = clamp(request.form["interval"])
+        values = {"interval_minutes": int(request.form["interval"])}
     except (KeyError, ValueError):
         abort(400)
     offered = {c["code"] for c in settings["calendars"]}
@@ -107,11 +109,16 @@ def settings_save():
         calendars.choose_timetree(settings["calendars"], codes)
     elif request.form.get("calendar_code") in offered:
         calendars.choose_timetree(settings["calendars"], {request.form["calendar_code"]})
-    if request.form.get("new_token"):
-        settings["token"] = secrets.token_urlsafe(24)
+    new_token = bool(request.form.get("new_token"))
+    if new_token:
+        values["token"] = secrets.token_urlsafe(24)
+    try:
+        setting_rules.change(**values)
+    except SettingError:
+        abort(400)
+    if new_token:
         calendars.renew_tokens()
         flash(_("New token generated. Update the ICS URL in your calendar apps."), "ok")
-    save_settings()
     sync.reset_timer()
     flash(_("Settings saved."), "ok")
     if request.form.get("sync_now"):
@@ -229,11 +236,11 @@ def settings_waste():
     """Waste collection calendar: upload, remove, colors and whether the homepage shows it."""
     upload = request.files.get("waste_file")
     enabled = bool(request.form.get("waste_enabled"))
-    if request.form.get("remove"):
+    removing = bool(request.form.get("remove"))
+    colors, day_before = dict(settings["waste_colors"]), bool(request.form.get("waste_day_before"))
+    if removing:
         WASTE_FILE.unlink(missing_ok=True)
-        settings["waste_colors"] = {}
-        settings["waste_day_before"] = False
-        enabled = False
+        colors, day_before, enabled = {}, False, False
     elif upload and upload.filename:
         raw = upload.read(display.WASTE_MAX_BYTES + 1)
         if len(raw) > display.WASTE_MAX_BYTES:
@@ -251,12 +258,11 @@ def settings_waste():
         enabled = True
     for index, title in enumerate(display.waste_types()):
         color = request.form.get(f"waste_color_{index}", "")
-        if re.fullmatch(r"#[0-9a-fA-F]{6}", color):
-            settings["waste_colors"][title] = color
-    settings["waste_enabled"] = enabled
-    if not request.form.get("remove"):
-        settings["waste_day_before"] = bool(request.form.get("waste_day_before"))
-    save_settings()
+        if setting_rules.is_color(color):
+            colors[title] = color
+    if not removing:
+        day_before = bool(request.form.get("waste_day_before"))
+    setting_rules.change(waste_colors=colors, waste_enabled=enabled, waste_day_before=day_before)
     if request.headers.get("X-Autosave"):
         return jsonify(message=_("Settings saved."))
     flash(_("Settings saved."), "ok")
@@ -384,17 +390,17 @@ def settings_token_revoke():
 @bp.post("/settings/notify")
 def settings_notify():
     """Where sync failures are reported. The URL is stored encrypted and never shown again."""
-    url = request.form.get("notify_url", "").strip()
-    if url:
-        if not re.fullmatch(r"https?://[^\s]+", url) or len(url) > 500:
-            flash(_("The address must start with http:// or https://."), "err")
-            return redirect(url_for("admin.settings_page"))
-        settings["notify_url"] = url
+    url = request.form.get("notify_url", "").strip() or settings["notify_url"]    # empty = keep the stored address
     if request.form.get("clear_notify"):
-        settings["notify_url"] = ""
+        url = ""
     fmt = request.form.get("notify_format", settings["notify_format"])
-    settings["notify_format"] = fmt if fmt in notify.FORMATS else "ntfy"
-    save_settings()
+    try:
+        setting_rules.change(notify_url=url, notify_format=fmt if fmt in setting_rules.choices("notify_format") else "ntfy")
+    except SettingError as error:
+        if str(error) != "notify_url":
+            raise
+        flash(_("The address must start with http:// or https://."), "err")
+        return redirect(url_for("admin.settings_page"))
     if request.form.get("test") and settings["notify_url"]:
         if notify.test():
             flash(_("Test message sent."), "ok")
