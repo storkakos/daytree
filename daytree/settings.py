@@ -23,9 +23,10 @@ SECRET_KEYS = ("password", "tunnel_token", "lock_hash", "api_tokens", "notify_ur
 LANGUAGES = ("en", "de")
 DEFAULT_TZ = os.environ.get("TZ", "")                      # from docker-compose / .env
 COLOR = re.compile(r"#[0-9a-fA-F]{6}")
+URL = re.compile(r"https?://\S+")
 
 # kind: flag | text (limit = longest) | data (a list, dict or number whose content is checked elsewhere)
-#       | number (low, high, step) | choice (options) | subset (options) | color | timezone
+#       | number (low, high, step) | choice (options) | subset (options) | color | colors (name -> color) | url | timezone
 Rule = namedtuple("Rule", "kind default options limit low high step", defaults=(None,) * 4 + (1,))
 
 
@@ -58,7 +59,7 @@ RULES = {
     "public_areas": Rule("subset", [], options=PUBLIC_AREAS),   # for requests through the tunnel; empty = only /ping
     "public_hostname": _text(), "tunnel_enabled": _flag(False), "tunnel_token": _text(),
     "lock_hash": _text(),              # scrypt hash of the settings padlock password
-    "notify_url": _text(),             # ntfy topic or webhook for sync failures; the URL itself is the secret
+    "notify_url": Rule("url", "", limit=500),             # ntfy topic or webhook for sync failures; the URL itself is the secret
     "notify_format": _choice("ntfy", "ntfy", "json"),
     "api_tokens": _data([]),           # [{"id", "name", "hash" (SHA-256), "write", "created", "last_used"}]
     "language": _choice("auto", "auto", *LANGUAGES),
@@ -77,7 +78,7 @@ RULES = {
     "weather_unit": _choice("celsius", "celsius", "fahrenheit"),
     "weather_forecast": _choice("off", "off", "hours", "days"),
     "waste_enabled": _flag(False),
-    "waste_colors": _data({}),         # collection name -> #rrggbb
+    "waste_colors": Rule("colors", {}),         # collection name -> #rrggbb
     "waste_day_before": _flag(False),  # show a bin the day before the collection instead of on it
     "background_type": _choice("photo", "photo", "color"),
     "background_color": Rule("color", "#1c2733"),
@@ -107,6 +108,10 @@ def clamp(value, key="interval_minutes"):
     """A number limited to its setting's range and snapped to its step (the 30-minute grid for intervals)."""
     rule = RULES[key]
     return max(rule.low, min(rule.high, round(int(value) / rule.step) * rule.step))
+
+
+def is_color(value):
+    return bool(COLOR.fullmatch(value))
 
 
 def theme():
@@ -146,6 +151,10 @@ def _valid(key, value):
             raise SettingError(key)
         return [v for v in rule.options if v in value]
     if rule.kind == "color" and not COLOR.fullmatch(value):
+        raise SettingError(key)
+    if rule.kind == "colors" and not all(COLOR.fullmatch(c) for c in value.values()):
+        raise SettingError(key)
+    if rule.kind == "url" and value and (len(value) > rule.limit or not URL.fullmatch(value)):
         raise SettingError(key)
     if rule.kind == "timezone" and value and value not in available_timezones():
         raise SettingError(key)

@@ -170,3 +170,33 @@ def test_single_writer_scan_catches_violations(tmp_path):
     ok = tmp_path / "fine.py"
     ok.write_text('for c in settings["sources"]:\n    pass\nx = settings["sources"]\n', encoding="utf-8")
     assert not single_writer_violations([ok])
+
+
+def test_rules_for_notification_address_and_waste_colors(monkeypatch):
+    monkeypatch.setattr(cfg, "save", lambda: None)
+    for bad in ("ftp://x", "no scheme", "https://a b", "https://" + "a" * 500):
+        with pytest.raises(cfg.SettingError):
+            cfg.change(notify_url=bad)
+    with pytest.raises(cfg.SettingError):
+        cfg.change(waste_colors={"Bin": "red"})
+    with pytest.raises(cfg.SettingError):
+        cfg.change(notify_format="sms")
+    cfg.change(notify_url="https://ntfy.example/topic", notify_format="json", waste_colors={"Bin": "#aabbcc"})
+    assert cfg.settings["notify_url"] == "https://ntfy.example/topic" and cfg.settings["waste_colors"] == {"Bin": "#aabbcc"}
+    cfg.change(notify_url="")
+    assert cfg.settings["notify_url"] == ""
+
+
+def test_interval_snaps_to_the_grid_through_change(monkeypatch):
+    monkeypatch.setattr(cfg, "save", lambda: None)
+    cfg.change(interval_minutes=47)
+    assert cfg.settings["interval_minutes"] == 60
+    cfg.change(interval_minutes=1)
+    assert cfg.settings["interval_minutes"] == 30
+
+
+def test_everyday_forms_do_not_save_settings_themselves():
+    source = (ROOT / "daytree" / "admin.py").read_text()
+    for name in ("settings_login", "settings_save", "settings_waste", "settings_notify"):
+        body = source.split(f"def {name}(")[1].split("\n@bp.", 1)[0]
+        assert "save_settings(" not in body and not re.search(r'settings\[[^\]]+\]\s*=', body), name
