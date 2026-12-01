@@ -224,6 +224,24 @@ real TimeTree/Cloudflare credentials**.
 - After the split into the `daytree/` package (2026-11-02): the image builds, the container becomes healthy as uid 1000,
   `tests/port_check.py` prints `ALL OK`, the key and settings files have mode 600, and `pytest` passes on Linux.
 
+### Verified for 0.33.9 in the real app (2026-12-02, Docker, built from `dev`, before the release to `main`)
+
+Covers every change since 0.33.0 (0.33.1–0.33.9). Throwaway container on `127.0.0.1:8099`, real TimeTree test account,
+an events-page and an ICS Subscribed calendar, a real waste ICS and a real Cloudflare test tunnel.
+
+- Sign-in, calendar choice and sync (TimeTree with all-day, timed and colored events; both Subscribed calendars OK),
+  waste upload, display, notification, padlock password, API token and tunnel forms.
+- The homepage, `/kiosk`, `/settings`, `/ics` and `/ics/<id>` with their tokens; `/api/status` no longer has `alerted`.
+- Backup and restore bring back a removed Subscribed calendar; its events return with the next fetch.
+- The tunnel reaches `connected`. From the public hostname, with no area, `ics`, `homepage`, `api` and all three
+  shared: `/ping` always 200, every other path as in the access table, `/settings` and every `POST /settings/…`
+  always 404, the API only with a token. Right after saving the tunnel settings Cloudflare answered 502/530 for a few
+  seconds while the connection was renewed.
+- The TimeTree password, the tunnel token, the backup password, the API token, the ICS token and the calendar
+  addresses were not found in plaintext in `/data`, `/secrets`, the container log or process arguments; the key and
+  settings files have mode 600; the app and `cloudflared` run as `appuser`.
+- Not checked: Outlook or Google refreshing the feed, and a revoked tunnel token.
+
 ### Verified for 0.33.2 (2026-12-01, pytest only; not run in the real app or on Docker)
 
 - A restore clamps numbers and resets unknown choices to their default with the limits of the settings form (the rules in `daytree/settings.py`, applied by `settings.normalize()`); the homepage and `/kiosk` answer 200 after restoring `font_family: comic` (tests in `tests/test_backup.py`). Wrong types are still refused.
