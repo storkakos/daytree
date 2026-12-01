@@ -169,6 +169,7 @@ def test_restore_still_refuses_values_of_the_wrong_type():
         backup._checked({"settings": {"upcoming_days": "many"}, "tasks": [], "waste": None})
 
 
-def test_choices_cover_the_fonts():
+def test_choices_match_what_the_homepage_knows():
     from daytree import display
     assert core.CHOICES["font_family"] == tuple(display.FONTS)
+    assert core.CHOICES["background_every"] == (*display.BACKGROUND_SECONDS, "custom")
