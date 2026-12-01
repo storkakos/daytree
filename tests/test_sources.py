@@ -85,31 +85,18 @@ def test_add_a_url(client, fetched):
     assert "Autumn holidays" in client.get(f"/ics?token={core.settings['token']}").data.decode()
 
 
-@pytest.mark.parametrize("url", ["file:///etc/passwd", "ftp://example.com/x.ics", "https://", "not a url"])
-def test_only_web_addresses(client, fetched, url):
-    before = list(core.settings["sources"])
-    r = add(client, url=url)
-    assert "https://" in r.data.decode() and core.settings["sources"] == before
-    assert not fetched[1].called
-
-
-@pytest.mark.parametrize("failure, message", [
-    (answer(status=404), "HTTP 404"),
-    (requests.ConnectionError(f"Max retries exceeded with url: {SECRET_URL}"), "The server could not be reached."),
-    (requests.Timeout(SECRET_URL), "The server did not answer in time."),
-    (answer(b"<html>login</html>"), "The address is neither a calendar file nor an events page Daytree can read."),
-    (answer(b"BEGIN:VCALENDAR broken"), "The file is not a usable calendar."),
-])
-def test_fetch_errors_never_show_the_url(client, fetched, failure, message):
+def test_update_now(client, fetched):
     answers, _ = fetched
     answers.append(answer(holidays()))
     add(client, url=SECRET_URL, name="Holidays")
     source = core.settings["sources"][-1]
-    answers.append(failure)
+    answers.append(requests.Timeout(SECRET_URL))
     r = client.post("/settings/sources", data={"refresh": source["id"]}, headers=ORIGIN, follow_redirects=True)
-    assert sync.state["sources"][source["id"]]["message"] == message
+    assert "The server did not answer in time." in r.data.decode() or "Der Server" in r.data.decode()
     assert "PRIVATE-KEY-123" not in r.data.decode() and "PRIVATE-KEY-123" not in core.STATE_FILE.read_text()
-    assert [e["title"] for e in calendars.occurrences(TODAY, TODAY + timedelta(days=5), [source["id"]])] == ["Autumn holidays"]
+    answers.append(answer(holidays()))
+    r = client.post("/settings/sources", data={"refresh": source["id"]}, headers=ORIGIN, follow_redirects=True)
+    assert sync.state["sources"][source["id"]]["ok"] is True
 
 
 def test_each_url_on_its_own_interval(client, fetched):

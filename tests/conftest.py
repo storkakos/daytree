@@ -49,7 +49,7 @@ def client():
 def use_calendar(ics=None, code="fam123", name="Family", colors=None, **options):
     """Adds a selected TimeTree calendar and, with ics, stores its data as a sync would."""
     source = {**calendars.new("timetree", name, code), **options}
-    core.settings["sources"] = [s for s in core.settings["sources"] if s["id"] != code] + [source]
+    calendars.replace_all([c for c in calendars.all_calendars() if c["id"] != code] + [source])
     if ics is not None:
         calendars.save(code, ics, colors)
     return source
