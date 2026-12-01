@@ -16,7 +16,7 @@ from daytree.core import DATA, STATE_FILE
 from daytree.settings import effective_timezone, settings
 
 MAX_SOURCE_BYTES = 5 * 1024 * 1024
-sources_lock = threading.Lock()  # one URL fetch at a time
+fetch_lock = threading.Lock()  # one URL fetch at a time
 
 lock = threading.Lock()          # one sync at a time
 next_due = 0.0
@@ -45,8 +45,8 @@ def _now():
 def prune_calendars():
     """Removes the stored events and sync status of calendars that are gone."""
     calendars.prune()
-    for source_id in set(state.get("sources", {})) - {s["id"] for s in calendars.all_calendars()}:
-        state["sources"].pop(source_id, None)
+    for calendar_id in set(state.get("sources", {})) - {s["id"] for s in calendars.all_calendars()}:
+        state["sources"].pop(calendar_id, None)
 
 
 # ---------------------------------------------------------------- TimeTree
@@ -107,18 +107,18 @@ def event_colors(raw):
     return colors
 
 
-def _export(source, env):
+def _export(calendar, env):
     """Run timetree-exporter for one calendar and store it only on success. Returns None or the error."""
     tmp = DATA / "timetree.tmp.ics"
     tmp.unlink(missing_ok=True)
     try:
         res = subprocess.run(
-            ["timetree-exporter", "-c", source["id"], "-o", str(tmp)],
+            ["timetree-exporter", "-c", calendar["id"], "-o", str(tmp)],
             env=env, capture_output=True, text=True, timeout=600, stdin=subprocess.DEVNULL,
         )
         if res.returncode == 0 and tmp.exists() and tmp.stat().st_size > 0:
             raw = tmp.read_bytes()
-            calendars.save(source["id"], fix_ics(raw, source["name"]).decode("utf-8", "replace"), event_colors(raw))
+            calendars.save(calendar["id"], fix_ics(raw, calendar["name"]).decode("utf-8", "replace"), event_colors(raw))
             return None
         err = (res.stderr or res.stdout or "unknown error").strip().splitlines()[-3:]
         return " | ".join(err)
@@ -137,18 +137,18 @@ def run_sync():
     try:
         DATA.mkdir(parents=True, exist_ok=True)
         state["last_run"] = _now()
-        s, sources = settings, calendars.timetree()
-        if not s["email"] or not s["password"] or not sources:
+        s, timetree_calendars = settings, calendars.timetree()
+        if not s["email"] or not s["password"] or not timetree_calendars:
             state.update(ok=False, message="Please configure credentials and calendar under Settings")
             return
         # Credentials go to the child process via its environment only - never argv, never disk.
         env = {**os.environ, "TIMETREE_EMAIL": s["email"], "TIMETREE_PASSWORD": s["password"]}
         env.pop("SECRET_KEY", None)
         errors = []
-        for source in sources:
-            error = _export(source, env)
+        for calendar in timetree_calendars:
+            error = _export(calendar, env)
             if error:
-                errors.append(f"{source['name']}: {error}" if len(sources) > 1 else error)
+                errors.append(f"{calendar['name']}: {error}" if len(timetree_calendars) > 1 else error)
         prune_calendars()
         if errors:
             state.update(ok=False, message=" | ".join(errors)[:300], events=calendars.count_events())
@@ -161,27 +161,27 @@ def run_sync():
 
 
 # ---------------------------------------------------------------- calendars from files and URLs
-def store_source(source, raw):
+def store_calendar(calendar, raw):
     """Stores an uploaded or fetched calendar. Raises ValueError if it is not one."""
     try:
         if Calendar.from_ical(raw.decode("utf-8-sig", "replace")).name != "VCALENDAR":
             raise ValueError
     except ValueError:
         raise ValueError("The file is not a usable calendar.")
-    calendars.save(source["id"], fix_ics(raw, source["name"]).decode("utf-8", "replace"), event_colors(raw))
+    calendars.save(calendar["id"], fix_ics(raw, calendar["name"]).decode("utf-8", "replace"), event_colors(raw))
 
 
-def fetch_url(source):
+def fetch_url(calendar):
     """Downloads a URL calendar and stores it. Recognizes an ICS file or an events web page (see pages.py) by its
     content and returns which one it was: "ics" or "page"."""
-    url = source["url"]
+    url = calendar["url"]
     if url.lower().startswith("webcal://"):
         url = "https://" + url[len("webcal://"):]
     raw = download(url)
     if raw.decode("utf-8-sig", "replace").lstrip()[:15].upper() == "BEGIN:VCALENDAR":
-        store_source(source, raw)
+        store_calendar(calendar, raw)
         return "ics"
-    store_source(source, pages.to_ics(pages.read(url, raw, download), effective_timezone()))
+    store_calendar(calendar, pages.to_ics(pages.read(url, raw, download), effective_timezone()))
     return "page"
 
 
@@ -203,10 +203,10 @@ def download(url):
     return raw
 
 
-def record_fetch(source_id, format=None, error=None):
+def record_fetch(calendar_id, format=None, error=None):
     """Notes the result of fetching a URL calendar for the settings: its format when it worked, else the error.
     Returns the error or None."""
-    status = state.setdefault("sources", {}).setdefault(source_id, {})
+    status = state.setdefault("sources", {}).setdefault(calendar_id, {})
     status["last_run"] = time.time()
     if error is None:
         status.update(ok=True, message="OK", last_success=_now(), format=format)
@@ -216,22 +216,22 @@ def record_fetch(source_id, format=None, error=None):
     return error
 
 
-def refresh(source):
+def refresh(calendar):
     """Fetches one URL calendar now and notes the result for the settings. Returns the error or None."""
-    with sources_lock:
+    with fetch_lock:
         try:
-            return record_fetch(source["id"], format=fetch_url(source))
+            return record_fetch(calendar["id"], format=fetch_url(calendar))
         except ValueError as e:
-            return record_fetch(source["id"], error=str(e))
+            return record_fetch(calendar["id"], error=str(e))
 
 
 def refresh_due(now=None):
     """Fetches every URL calendar whose interval has passed since its last attempt."""
     now = now or time.time()
-    for source in calendars.subscribed():
-        last = state.get("sources", {}).get(source["id"], {}).get("last_run", 0)
-        if now >= last + source["interval_minutes"] * 60:
-            refresh(source)
+    for calendar in calendars.subscribed():
+        last = state.get("sources", {}).get(calendar["id"], {}).get("last_run", 0)
+        if now >= last + calendar["interval_minutes"] * 60:
+            refresh(calendar)
 
 
 def scheduler():

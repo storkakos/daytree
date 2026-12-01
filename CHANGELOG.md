@@ -7,6 +7,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.33.6] - 2026-12-01
+
+Internal clean-up: Calendars are called by the names in `GLOSSARY.md`. Existing installations and old backups keep working.
+
+### Internal
+
+- The stored setting `sources` is now `calendars`, and the TimeTree offer (formerly `calendars`) is `timetree_offer`. Settings and backups made before this version are migrated when they are read; new backups use the new keys, so a backup made now does not restore on an older version (#103).
+- The code says `calendar` and `calendar_id` where it said `source` and `source_id`. The feeds, `/api/calendars`, event JSON and form fields are unchanged.
+
 ## [0.33.5] - 2026-12-01
 
 Internal clean-up of how settings are written; nothing looks or behaves differently.
@@ -408,6 +417,7 @@ First public beta. Tested end to end with a real TimeTree account, a Cloudflare 
 - Behavior after a Cloudflare tunnel token is revoked has not been tested.
 
 [Unreleased]: https://github.com/storkakos/daytree/compare/v0.33.0...dev
+[0.33.6]: https://github.com/storkakos/daytree/compare/v0.33.5...v0.33.6
 [0.33.5]: https://github.com/storkakos/daytree/compare/v0.33.4...v0.33.5
 [0.33.4]: https://github.com/storkakos/daytree/compare/v0.33.3...v0.33.4
 [0.33.3]: https://github.com/storkakos/daytree/compare/v0.33.2...v0.33.3

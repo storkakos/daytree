@@ -97,8 +97,8 @@ def _checked(content):
     try:
         if not isinstance(uploads, dict):
             raise ValueError
-        for source_id, data in uploads.items():
-            if (not calendars.ID.fullmatch(source_id) or not isinstance(data, dict) or not isinstance(data.get("ics"), str)
+        for calendar_id, data in uploads.items():
+            if (not calendars.ID.fullmatch(calendar_id) or not isinstance(data, dict) or not isinstance(data.get("ics"), str)
                     or not isinstance(data.get("colors", {}), dict) or Calendar.from_ical(data["ics"]).name != "VCALENDAR"):
                 raise ValueError
     except ValueError:
@@ -111,7 +111,7 @@ def _checked(content):
 def restore(content):
     """Replace settings, tasks and the waste calendar with checked content from read()."""
     new, _ = normalize(content["settings"])
-    chosen = new.pop("sources")
+    chosen = new.pop("calendars")
     replace(new)
     calendars.replace_all(chosen)       # saves the settings, drops the old Calendars with their data
     write_encrypted(TASKS_FILE, content["tasks"])

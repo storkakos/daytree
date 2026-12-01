@@ -57,7 +57,7 @@ def view():
     v["has_notify_url"] = bool(settings["notify_url"])
     v["interval_label"] = hours(settings["interval_minutes"])
     # A calendar URL can hold a private token: pages only see its host
-    v["sources"] = [{**{k: val for k, val in s.items() if k != "url"},
+    v["calendars"] = [{**{k: val for k, val in s.items() if k != "url"},
                      "host": urllib.parse.urlsplit(s["url"]).hostname if calendars.is_subscribed(s) else None} for s in calendars.all_calendars()]
     v["calendar_name"] = ", ".join(s["name"] for s in calendars.timetree())
     v["timetree_codes"] = [s["id"] for s in calendars.timetree()]

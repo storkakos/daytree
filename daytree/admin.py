@@ -78,7 +78,7 @@ def settings_login():
         flash(_("Login failed: {error}").format(error=str(e)[:200]), "err")
         return _back()
     try:
-        setting_rules.change(email=email, password=password, calendars=cals)
+        setting_rules.change(email=email, password=password, timetree_offer=cals)
     except SettingError:
         abort(400)
     if request.form.get("setup"):
@@ -98,15 +98,15 @@ def settings_save():
         values = {"interval_minutes": int(request.form["interval"])}
     except (KeyError, ValueError):
         abort(400)
-    offered = {c["code"] for c in settings["calendars"]}
+    offered = {c["code"] for c in settings["timetree_offer"]}
     if request.form.get("calendars_form"):
         codes = set(request.form.getlist("calendar")) & offered
         if not codes:
             flash(_("Choose at least one calendar."), "err")
             return _back()
-        calendars.choose_timetree(settings["calendars"], codes)
+        calendars.choose_timetree(settings["timetree_offer"], codes)
     elif request.form.get("calendar_code") in offered:
-        calendars.choose_timetree(settings["calendars"], {request.form["calendar_code"]})
+        calendars.choose_timetree(settings["timetree_offer"], {request.form["calendar_code"]})
     new_token = bool(request.form.get("new_token"))
     if new_token:
         values["token"] = secrets.token_urlsafe(24)
@@ -128,8 +128,8 @@ def settings_save():
 def settings_calendars():
     """Per calendar: its name, color, whether the homepage shows it and its name tag, and whether it is part of /ics."""
     changes = {}
-    for source in calendars.all_calendars():
-        i = source["id"]
+    for calendar in calendars.all_calendars():
+        i = calendar["id"]
         changes[i] = {"name": request.form.get(f"name_{i}", "").strip(), "color": request.form.get(f"color_{i}", ""),
                       "interval": request.form.get(f"interval_{i}"), "homepage": bool(request.form.get(f"homepage_{i}")),
                       "feed": bool(request.form.get(f"feed_{i}")), "tag": bool(request.form.get(f"tag_{i}"))}
@@ -146,17 +146,17 @@ def settings_calendars():
 @bp.post("/settings/sources")
 def settings_sources():
     """Calendars from a file or a URL: add one, fetch a URL calendar now, or remove one. TimeTree's are chosen above."""
-    def find(source_id):
-        return next((s for s in calendars.added() if s["id"] == source_id), None) or abort(404)
+    def find(calendar_id):
+        return next((s for s in calendars.added() if s["id"] == calendar_id), None) or abort(404)
 
     if request.form.get("remove"):
         calendars.remove(find(request.form["remove"])["id"])
         flash(_("Calendar removed."), "ok")
         return redirect(url_for("admin.settings_page"))
     if request.form.get("refresh"):
-        source = find(request.form["refresh"])
-        if calendars.is_subscribed(source):
-            error = sync.refresh(source)
+        calendar = find(request.form["refresh"])
+        if calendars.is_subscribed(calendar):
+            error = sync.refresh(calendar)
             flash(_("Could not load the calendar: {error}").format(error=_(error)) if error else _("Calendar updated."),
                   "err" if error else "ok")
         return redirect(url_for("admin.settings_page"))

@@ -175,14 +175,14 @@ def calendar_ics():
     return _ics(calendars.combined_feed_text(), "daytree.ics")
 
 
-@bp.route("/ics/<source_id>")
-def calendar_ics_one(source_id):
+@bp.route("/ics/<calendar_id>")
+def calendar_ics_one(calendar_id):
     """One calendar with its own token. An unknown calendar answers like a wrong token, so ids stay hidden."""
     try:
-        raw = calendars.feed_text(source_id, request.args.get("token"))
+        raw = calendars.feed_text(calendar_id, request.args.get("token"))
     except calendars.FeedDenied:
         abort(403)
-    return _ics(raw, f"{source_id}.ics")
+    return _ics(raw, f"{calendar_id}.ics")
 
 
 @bp.route("/calendar.ics")

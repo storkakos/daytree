@@ -1,5 +1,5 @@
 """What a Calendar is: its defaults, kinds and id rule, creating one, normalizing stored Calendars, and the questions
-the rest of the app asks about them. A Calendar is a dict in settings["sources"]; code outside this module asks it
+the rest of the app asks about them. A Calendar is a dict in settings["calendars"]; code outside this module asks it
 which Calendars are TimeTree, uploaded, subscribed, on the homepage or in the Combined feed instead of checking
 kind or flags itself. Templates may still read kind for display."""
 import hmac
@@ -43,7 +43,7 @@ def new(kind, name, calendar_id=None, **extra):
 
 # ---------------------------------------------------------------- questions
 def all_calendars():
-    return _settings().settings["sources"]
+    return _settings().settings["calendars"]
 
 
 def find(calendar_id):
@@ -98,7 +98,7 @@ def choose_timetree(offer, codes):
     for entry in offer:
         if entry["code"] in codes:
             chosen.append(current.get(entry["code"]) or new("timetree", entry["name"], entry["code"]))
-    _settings().settings["sources"] = chosen + added()
+    _settings().settings["calendars"] = chosen + added()
     _save()
     _dropped()
 
@@ -108,11 +108,11 @@ def add_uploaded(name, raw):
     from daytree import sync
     calendar = new("file", name)
     try:
-        sync.store_source(calendar, raw)
+        sync.store_calendar(calendar, raw)
     except ValueError:
         _dropped()                  # a half-stored calendar does not stay
         raise
-    _settings().settings["sources"].append(calendar)
+    _settings().settings["calendars"].append(calendar)
     _save()
     return calendar
 
@@ -130,7 +130,7 @@ def add_subscribed(name, url, minutes=None):
     except ValueError:
         _dropped()
         raise
-    _settings().settings["sources"].append(calendar)
+    _settings().settings["calendars"].append(calendar)
     _save()
     sync.record_fetch(calendar["id"], format=found)
     return calendar
@@ -173,7 +173,7 @@ def renew_tokens():
 
 def remove(calendar_id):
     """Removes a Calendar with its stored events and sync status."""
-    _settings().settings["sources"] = [c for c in all_calendars() if c["id"] != calendar_id]
+    _settings().settings["calendars"] = [c for c in all_calendars() if c["id"] != calendar_id]
     _save()
     _dropped()
 
@@ -181,7 +181,7 @@ def remove(calendar_id):
 def replace_all(new_calendars):
     """Replaces every Calendar (a restore). The new ones are checked like stored ones; the dropped lose their data."""
     cfg = _settings()
-    cfg.settings["sources"] = new_calendars
+    cfg.settings["calendars"] = new_calendars
     normalize(cfg.settings)
     _save()
     _dropped()
@@ -195,20 +195,20 @@ def normalize(s):
     dirty = False
     tags = s.pop("calendar_tags", False)   # up to 0.32: one switch for every Calendar's name tag
     code, name = s.pop("calendar_code", ""), s.pop("calendar_name", "")
-    if code and not s["sources"]:   # up to 0.26: one TimeTree calendar
-        s["sources"] = [new("timetree", name or code, code)]
+    if code and not s["calendars"]:   # up to 0.26: one TimeTree calendar
+        s["calendars"] = [new("timetree", name or code, code)]
         dirty = True
     # Ids become file names, so anything else than a plain id is dropped (a restored backup is outside data)
     ids = set()
     checked = []
-    for c in s["sources"] if isinstance(s["sources"], list) else []:
+    for c in s["calendars"] if isinstance(s["calendars"], list) else []:
         if (isinstance(c, dict) and isinstance(c.get("id"), str) and ID.fullmatch(c["id"])
                 and c.get("kind") in KINDS and isinstance(c.get("name"), str)
                 and c["id"] not in ids and (c["kind"] != "url" or isinstance(c.get("url"), str))):
             ids.add(c["id"])
             checked.append(c)
-    dirty = dirty or len(checked) != len(s["sources"])
-    s["sources"] = checked
+    dirty = dirty or len(checked) != len(s["calendars"])
+    s["calendars"] = checked
     for c in checked:
         if tags:
             c["tag"] = True

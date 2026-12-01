@@ -38,9 +38,9 @@ def test_login_lists_active_calendars(client):
 
 
 def test_calendar_and_interval(client):
-    cfg.settings["calendars"] = [{"name": "Unnamed", "code": "work9"}]
+    cfg.settings["timetree_offer"] = [{"name": "Unnamed", "code": "work9"}]
     client.post("/settings/save", data={"calendar_code": "work9", "interval": "2"}, headers=ORIGIN)
-    assert [s["id"] for s in cfg.settings["sources"]] == ["work9"] and cfg.settings["interval_minutes"] == 30   # clamped
+    assert [s["id"] for s in cfg.settings["calendars"]] == ["work9"] and cfg.settings["interval_minutes"] == 30   # clamped
     assert cfg.DEFAULTS["interval_minutes"] == 180
     for sent, stored in (("100", 90), ("1440", 1440), ("9999", 1440)):
         client.post("/settings/save", data={"interval": sent}, headers=ORIGIN)
@@ -58,19 +58,19 @@ def test_new_ics_token(client):
 
 
 def test_first_time_setup(client):
-    cfg.settings.update(sources=[calendars.new("timetree", "Family", "fam123")])
+    cfg.settings.update(calendars=[calendars.new("timetree", "Family", "fam123")])
     page = client.get("/").data
     assert b'id="setup"' not in page and b'id="gear"' in page and b'href="/settings"' in page
-    cfg.settings.update(email="", password="", sources=[], calendars=[])
+    cfg.settings.update(email="", password="", calendars=[], timetree_offer=[])
     page = client.get("/", headers={"Accept-Language": "en"}).data
     assert b'id="setup"' in page and b"Step 1 of 2" in page and b'id="gear"' not in page
     put, get = timetree()
     with put, get:
         r = client.post("/settings/login", data={"email": "a@b.de", "password": "PLAINPW-123", "setup": "1"}, headers=ORIGIN)
-    assert r.status_code == 302 and r.location.endswith("/") and cfg.settings["sources"] == []
+    assert r.status_code == 302 and r.location.endswith("/") and cfg.settings["calendars"] == []
     assert b"Step 2 of 2" in client.get("/", headers={"Accept-Language": "en"}).data
     r = client.post("/settings/save", data={"calendar_code": "fam123", "interval": "180", "setup": "1"}, headers=ORIGIN)
-    assert r.location.endswith("/") and [s["id"] for s in cfg.settings["sources"]] == ["fam123"]
+    assert r.location.endswith("/") and [s["id"] for s in cfg.settings["calendars"]] == ["fam123"]
     assert b'id="setup"' not in client.get("/").data
 
 
@@ -137,11 +137,11 @@ def test_settings_script_suits_old_wall_browsers(client):
     assert "?." not in script and "fromEntries" not in script and "??" not in script
 
 
-# Only daytree/calendars.py writes Calendars: the list in settings["sources"] and the stored-event files.
+# Only daytree/calendars.py writes Calendars: the list in settings["calendars"] and the stored-event files.
 WRITES_CALENDAR_LIST = re.compile(
-    r"""\bsettings\[\s*["']sources["']\s*\]\s*(?:[-+*|&]?=(?!=)|\.(?:append|extend|insert|remove|pop|clear|sort|reverse)\b|\[)"""
-    r"""|\bsettings\.setdefault\(\s*["']sources["']"""
-    r"""|\bsettings\.update\([^)]*\bsources\s*=""")
+    r"""\bsettings\[\s*["']calendars["']\s*\]\s*(?:[-+*|&]?=(?!=)|\.(?:append|extend|insert|remove|pop|clear|sort|reverse)\b|\[)"""
+    r"""|\bsettings\.setdefault\(\s*["']calendars["']"""
+    r"""|\bsettings\.update\([^)]*\bcalendars\s*=""")
 TOUCHES_EVENT_FILES = re.compile(r"\b(?:calendar_file|CALENDAR_DIR|LEGACY_ICS|LEGACY_COLORS)\b")
 
 
@@ -196,11 +196,11 @@ def test_only_the_calendars_module_writes_calendars():
 
 def test_single_writer_scan_catches_violations(tmp_path):
     bad = tmp_path / "other.py"
-    bad.write_text('settings["sources"] = []\nsettings["sources"].append(c)\nsettings.update(x, sources=[])\n'
+    bad.write_text('settings["calendars"] = []\nsettings["calendars"].append(c)\nsettings.update(x, calendars=[])\n'
                    'core.calendar_file(i).unlink()\n', encoding="utf-8")
     assert len(single_writer_violations([bad])) == 4
     ok = tmp_path / "fine.py"
-    ok.write_text('for c in settings["sources"]:\n    pass\nx = settings["sources"]\n', encoding="utf-8")
+    ok.write_text('for c in settings["calendars"]:\n    pass\nx = settings["calendars"]\nsettings.update(x, timetree_offer=[])\n', encoding="utf-8")
     assert not single_writer_violations([ok])
 
 

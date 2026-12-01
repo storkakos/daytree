@@ -215,7 +215,7 @@
       {% with messages = get_flashed_messages(with_categories=true) %}
         {% for cat, m in messages %}<div class="msg {{ cat }}">{{ m }}</div>{% endfor %}
       {% endwith %}
-      {% if s.has_password and s.calendars %}
+      {% if s.has_password and s.timetree_offer %}
       <div class="step">{{ _("Step 2 of 2") }}</div>
       <h1 id="setup-title">{{ _("Choose your calendar") }}</h1>
       <p>{{ _("This calendar appears on the homepage and in the ICS feed. More can be added in the settings later.") }}</p>
@@ -225,7 +225,7 @@
         <input type="hidden" name="interval" value="{{ s.interval_minutes or default_minutes }}">
         <label for="calendar_code">{{ _("Calendar") }}</label>
         <select id="calendar_code" name="calendar_code" required>
-          {% for c in s.calendars %}<option value="{{ c.code }}">{{ c.name }} ({{ c.code }})</option>{% endfor %}
+          {% for c in s.timetree_offer %}<option value="{{ c.code }}">{{ c.name }} ({{ c.code }})</option>{% endfor %}
         </select>
         <button class="button">{{ _("Finish setup") }}</button>
       </form>

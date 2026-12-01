@@ -15,7 +15,7 @@ WASTE = ("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//t//EN\r\nBEGIN:VEVENT\r\nU
 @pytest.fixture
 def state():
     """An installation with credentials, a task and a waste calendar."""
-    cfg.settings.update(email="owner@example.com", password="TT-SECRET", sources=[calendars.new("timetree", "Family", "fam123")], greeting_name="Sam",
+    cfg.settings.update(email="owner@example.com", password="TT-SECRET", calendars=[calendars.new("timetree", "Family", "fam123")], greeting_name="Sam",
                          tunnel_token="eyJTUNNELSECRET", weather_lat=54.3)
     core.write_encrypted(core.TASKS_FILE, [{"id": "a1", "title": "Buy milk", "done": False}])
     core.write_encrypted(core.WASTE_FILE, {"ics": WASTE})
@@ -127,7 +127,7 @@ def test_messages_are_translated():
 def test_restore_removes_calendars_missing_from_the_backup(client, state):
     from daytree import sync
     raw = download(client).data
-    cfg.settings["sources"].append(calendars.new("file", "Gone", "gone1"))
+    cfg.settings["calendars"].append(calendars.new("file", "Gone", "gone1"))
     calendars.save("gone1", "BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n")
     sync.state.setdefault("sources", {})["gone1"] = {"ok": True}
     assert core.calendar_file("gone1").exists()
@@ -140,10 +140,10 @@ def test_restored_calendar_fields_of_the_wrong_type_fall_back():
     source = calendars.new("url", "Feed", "feed1", url="https://example.com/a.ics")
     source.update(tag="yes", homepage=1, feed="no", color=5, token=7, interval_minutes="soon")
     broken = calendars.new("file", "Broken", "bad id")
-    new, dirty = cfg.normalize({"sources": [source, broken]})
+    new, dirty = cfg.normalize({"timetree_offer": [], "calendars": [source, broken]})
     assert dirty
-    assert [s["id"] for s in new["sources"]] == ["feed1"]
-    got = new["sources"][0]
+    assert [s["id"] for s in new["calendars"]] == ["feed1"]
+    got = new["calendars"][0]
     assert got["tag"] is False and got["homepage"] is True and got["feed"] is True and got["color"] == ""
     assert isinstance(got["token"], str) and got["token"]
     assert got["interval_minutes"] == cfg.clamp(calendars.URL_MINUTES)

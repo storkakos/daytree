@@ -80,7 +80,7 @@ def test_added_as_an_address(client, monkeypatch):
     monkeypatch.setattr(sync, "download", lambda url: bodies[url])
     client.post("/settings/sources", data={"url": "https://school.example.com/termine.html", "name": "School"},
                 headers=ORIGIN, content_type="multipart/form-data")
-    source = cfg.settings["sources"][-1]
+    source = cfg.settings["calendars"][-1]
     assert source["kind"] == "url" and source["name"] == "School" and sync.state["sources"][source["id"]]["format"] == "page"
     assert "school.example.com · Terminseite" in client.get("/settings", headers={"Accept-Language": "de"}).data.decode()
     events = calendars.occurrences(TODAY, TODAY + timedelta(days=8), [source["id"]])

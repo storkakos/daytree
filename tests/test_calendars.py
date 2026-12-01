@@ -26,10 +26,10 @@ def ics(*events, zone=True):
 
 @pytest.fixture
 def two():
-    cfg.settings["sources"] = []
+    cfg.settings["calendars"] = []
     family = use_calendar(ics(("same", "Dentist", 1), ("f2", "Football", 2)), "fam123", "Family", {"f2": "#e73b3b"})
     work = use_calendar(ics(("same", "Standup", 1)), "work9", "Work")
-    cfg.settings["calendars"] = [{"name": "Family", "code": "fam123"}, {"name": "Work", "code": "work9"}]
+    cfg.settings["timetree_offer"] = [{"name": "Family", "code": "fam123"}, {"name": "Work", "code": "work9"}]
     return family, work
 
 
@@ -40,7 +40,7 @@ def titles(events):
 def test_old_settings_become_a_calendar():
     s, dirty = cfg.normalize({"calendar_code": "fam123", "calendar_name": "Family"})
     assert dirty and "calendar_code" not in s and "calendar_name" not in s
-    [source] = s["sources"]
+    [source] = s["calendars"]
     assert source["id"] == "fam123" and source["kind"] == "timetree" and source["name"] == "Family"
     assert source["feed"] and source["homepage"] and source["color"] == "" and len(source["token"]) >= 32
 
@@ -122,14 +122,14 @@ def test_choose_calendars_in_the_settings(client, two):
     family, work = two
     family["color"] = "#112233"
     client.post("/settings/save", data={"calendars_form": "1", "calendar": ["work9"], "interval": "180"}, headers=ORIGIN)
-    assert [s["id"] for s in cfg.settings["sources"]] == ["work9"]
+    assert [s["id"] for s in cfg.settings["calendars"]] == ["work9"]
     client.post("/settings/save", data={"calendars_form": "1", "calendar": ["work9", "fam123", "bogus"], "interval": "180"},
                 headers=ORIGIN)
-    assert [s["id"] for s in cfg.settings["sources"]] == ["fam123", "work9"]        # TimeTree's order
-    assert cfg.settings["sources"][1]["token"] == work["token"]                      # kept
+    assert [s["id"] for s in cfg.settings["calendars"]] == ["fam123", "work9"]        # TimeTree's order
+    assert cfg.settings["calendars"][1]["token"] == work["token"]                      # kept
     r = client.post("/settings/save", data={"calendars_form": "1", "interval": "180"}, headers=ORIGIN, follow_redirects=True)
     assert "Choose at least one calendar." in r.data.decode() or "Wähle mindestens" in r.data.decode()
-    assert len(cfg.settings["sources"]) == 2
+    assert len(cfg.settings["calendars"]) == 2
     page = client.get("/settings").data.decode()
     assert 'name="calendar" value="fam123" checked' in page and f"/ics/work9?token={work['token']}" in page
 
@@ -139,31 +139,31 @@ def test_calendar_options(client, two):
     data = {"color_fam123": "#8e8e93", "color_work9": "#AABBCC", "homepage_fam123": "1", "feed_work9": "1", "tag_fam123": "1"}
     r = client.post("/settings/calendars", data=data, headers={**ORIGIN, "X-Autosave": "1"})
     assert r.status_code == 200 and r.get_json()["message"]
-    family, work = cfg.settings["sources"]
+    family, work = cfg.settings["calendars"]
     assert family["color"] == "" and work["color"] == "#aabbcc"           # the picker's default is not a choice
     assert family["homepage"] and not family["feed"] and not work["homepage"] and work["feed"]
     assert family["tag"] and not work["tag"]
     events = {e["title"]: e for e in client.get("/api/events").get_json()["events"]}
     assert events["Dentist"]["tag"] is True and "Standup" not in events                # Work is off the homepage
     client.post("/settings/calendars", data={"color_work9": "nope"}, headers=ORIGIN)
-    assert cfg.settings["sources"][1]["color"] == "#aabbcc" and cfg.settings["sources"][0]["tag"] is False
+    assert cfg.settings["calendars"][1]["color"] == "#aabbcc" and cfg.settings["calendars"][0]["tag"] is False
 
 
 def test_old_tag_switch_becomes_one_per_calendar():
-    s, dirty = cfg.normalize({"calendar_tags": True, "sources": [{"id": "a", "kind": "timetree", "name": "A"}]})
-    assert dirty and "calendar_tags" not in s and s["sources"][0]["tag"] is True
-    s, _ = cfg.normalize({"sources": [{"id": "a", "kind": "timetree", "name": "A"}]})
-    assert s["sources"][0]["tag"] is False
+    s, dirty = cfg.normalize({"calendar_tags": True, "timetree_offer": [], "calendars": [{"id": "a", "kind": "timetree", "name": "A"}]})
+    assert dirty and "calendar_tags" not in s and s["calendars"][0]["tag"] is True
+    s, _ = cfg.normalize({"timetree_offer": [], "calendars": [{"id": "a", "kind": "timetree", "name": "A"}]})
+    assert s["calendars"][0]["tag"] is False
 
 
 def test_rename(client, two):
     family, work = two
     client.post("/settings/calendars", data={"name_fam123": "  Home  ", "name_work9": "", "feed_fam123": "1"}, headers=ORIGIN)
-    assert [s["name"] for s in cfg.settings["sources"]] == ["Home", "Work"]          # empty keeps the name
+    assert [s["name"] for s in cfg.settings["calendars"]] == ["Home", "Work"]          # empty keeps the name
     client.post("/settings/calendars", data={"name_fam123": "x" * 99}, headers=ORIGIN)
-    assert cfg.settings["sources"][0]["name"] == "x" * 60
+    assert cfg.settings["calendars"][0]["name"] == "x" * 60
     client.post("/settings/save", data={"calendars_form": "1", "calendar": ["fam123", "work9"], "interval": "180"}, headers=ORIGIN)
-    assert cfg.settings["sources"][0]["name"] == "x" * 60                           # TimeTree's name does not come back
+    assert cfg.settings["calendars"][0]["name"] == "x" * 60                           # TimeTree's name does not come back
     assert 'name="name_work9" value="Work"' in client.get("/settings").data.decode()
 
 
@@ -171,7 +171,7 @@ def test_new_token_renews_every_feed(client, two):
     family, work = two
     old = {cfg.settings["token"], family["token"], work["token"]}
     client.post("/settings/save", data={"interval": "180", "new_token": "1"}, headers=ORIGIN)
-    new = {cfg.settings["token"], *(s["token"] for s in cfg.settings["sources"])}
+    new = {cfg.settings["token"], *(s["token"] for s in cfg.settings["calendars"])}
     assert not old & new and len(new) == 3
 
 
@@ -198,7 +198,7 @@ def test_store_and_load_are_encrypted():
 
 def test_prune_removes_events_of_gone_calendars_and_count_adds_up(two):
     assert calendars.count_events() == 3
-    cfg.settings["sources"] = [c for c in cfg.settings["sources"] if c["id"] != "work9"]
+    cfg.settings["calendars"] = [c for c in cfg.settings["calendars"] if c["id"] != "work9"]
     calendars.prune()
     assert not core.calendar_file("work9").exists() and core.calendar_file("fam123").exists()
     assert calendars.count_events() == 2
@@ -232,3 +232,15 @@ def test_occurrences_expand_recurring_events():
                  f"DTSTART;TZID=Europe/Berlin:{TODAY.strftime('%Y%m%d')}T080000\r\nRRULE:FREQ=DAILY;COUNT=3\r\n"
                  "END:VEVENT\r\nEND:VCALENDAR"))
     assert len(calendars.occurrences(TODAY, TODAY + timedelta(days=10))) == 3
+
+
+def test_old_stored_keys_are_migrated():
+    """Up to 0.33.5 `sources` held the Calendars and `calendars` the TimeTree offer."""
+    old = {"sources": [{"id": "a", "kind": "timetree", "name": "A"}], "calendars": [{"name": "A", "code": "a"}]}
+    s, dirty = cfg.normalize(old)
+    assert dirty and "sources" not in s
+    assert [c["id"] for c in s["calendars"]] == ["a"] and s["timetree_offer"] == [{"name": "A", "code": "a"}]
+    again, dirty = cfg.normalize(s)
+    assert not dirty and again["calendars"] == s["calendars"] and again["timetree_offer"] == s["timetree_offer"]
+    s, dirty = cfg.normalize({"calendars": [{"name": "A", "code": "a"}]})      # an offer, but no Calendars yet
+    assert dirty and s["calendars"] == [] and s["timetree_offer"] == [{"name": "A", "code": "a"}]
