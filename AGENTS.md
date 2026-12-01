@@ -351,9 +351,11 @@ dependencies give. After a change, update section 4 of this file with what you a
 
 ### Releases
 
-- Every issue that changes what users get raises the version in its own branch: bug fixes raise the last number
-  (`x.x.+`), new functions the middle number (`x.+.x`) and very large changes the first number (`+.x.x`). Refactoring,
-  tests, CI and changes to text only raise nothing; their notes, if any, wait under `Unreleased` for the next version.
+- Every issue that changes the code shipped in the image raises the version in its own branch, so two builds never
+  share a number: bug fixes, corrections, refactoring, rewrites and dependency updates raise the last number
+  (`x.x.+`), new functions the middle number (`x.+.x`) and very large changes the first number (`+.x.x`). Changes to
+  tests, CI or docs only raise nothing; their notes, if any, wait under `Unreleased` for the next version. Refactoring
+  gets a short line starting with `Internal:` in the changelog, saying that nothing visible changes.
 - Raise the version even when no GitHub release follows yet, so `dev` can be several versions ahead of the release
   running in production. Each of those versions gets its own changelog section and tag; the next GitHub release
   collects all of them.
