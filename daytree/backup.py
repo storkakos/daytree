@@ -122,7 +122,7 @@ def restore(content):
     new, _ = normalize(content["settings"])
     chosen = new.pop("sources")
     settings.clear()
-    settings.update(new, sources=[])
+    settings.update(new)
     calendars.replace_all(chosen)       # saves the settings, drops the old Calendars with their data
     write_encrypted(TASKS_FILE, content["tasks"])
     if content["waste"] is None:
