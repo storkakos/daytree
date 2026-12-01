@@ -122,3 +122,27 @@ def test_messages_are_translated():
     for text in ("This is not a Daytree backup.", "Wrong password, or the file is damaged.", "The backup is incomplete.",
                  "The file is too large."):
         assert text in i18n.GERMAN
+
+
+def test_restore_removes_calendars_missing_from_the_backup(client, state):
+    from daytree import sync
+    raw = download(client).data
+    core.settings["sources"].append(core.new_source("file", "Gone", "gone1"))
+    sync.save_calendar("gone1", "BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n")
+    sync.state.setdefault("sources", {})["gone1"] = {"ok": True}
+    assert core.calendar_file("gone1").exists()
+    upload(client, raw)
+    assert not core.calendar_file("gone1").exists()
+    assert "gone1" not in sync.state.get("sources", {})
+
+
+def test_restored_calendar_fields_of_the_wrong_type_fall_back():
+    source = core.new_source("url", "Feed", "feed1", url="https://example.com/a.ics")
+    source.update(tag="yes", homepage=1, feed="no", color=5, token=7, interval_minutes="soon")
+    broken = core.new_source("file", "Broken", "bad id")
+    new, _ = core.normalize({"sources": [source, broken]})
+    assert [s["id"] for s in new["sources"]] == ["feed1"]
+    got = new["sources"][0]
+    assert got["tag"] is False and got["homepage"] is True and got["feed"] is True and got["color"] == ""
+    assert isinstance(got["token"], str) and got["token"]
+    assert got["interval_minutes"] == core.clamp(core.URL_MINUTES)

@@ -180,11 +180,14 @@ def normalize(stored):
         if tags:
             source["tag"] = True
             dirty = True
+        minutes = source.get("interval_minutes", URL_MINUTES)
         if source["kind"] == "url":
-            source["interval_minutes"] = clamp(source.get("interval_minutes", URL_MINUTES))
-        for key, value in SOURCE_DEFAULTS.items():
-            source.setdefault(key, value)
-        if not source.get("token"):
+            source["interval_minutes"] = clamp(minutes if isinstance(minutes, int) and not isinstance(minutes, bool)
+                                               else URL_MINUTES)
+        for key, value in SOURCE_DEFAULTS.items():      # a field of the wrong type falls back to its default
+            if not isinstance(source.get(key), type(value)):
+                source[key] = value
+        if not isinstance(source.get("token"), str) or not source["token"]:
             source["token"] = secrets.token_urlsafe(24)
             dirty = True
     return s, dirty
