@@ -1,26 +1,25 @@
 """The settings pages: TimeTree login, sync, homepage appearance, waste collection and sharing."""
-import re
 import secrets
-import urllib.parse
 from datetime import date, datetime
 from zoneinfo import available_timezones
 
 from flask import Blueprint, Response, abort, flash, jsonify, redirect, render_template, request, url_for
 from icalendar import Calendar
 
-from daytree import VERSION, auth, backup, display, notify, sync, tunnel
-from daytree.core import (DEFAULT_TZ, LANGUAGES, MAX_MINUTES, MIN_MINUTES, PUBLIC_AREAS, STEP_MINUTES, URL_MINUTES, WASTE_FILE,
-                          apply_timezone, clamp, new_source, save_settings, settings, timetree_sources, write_encrypted)
+from daytree import VERSION, auth, calendars, backup, display, notify, status, sync, tunnel
+from daytree import settings as setting_rules
+from daytree.core import WASTE_FILE, write_encrypted
+from daytree.settings import DEFAULT_TZ, LANGUAGES, PUBLIC_AREAS, SettingError, settings
 from daytree.i18n import _, hours
 
 bp = Blueprint("admin", __name__)
+_interval = setting_rules.RULES["interval_minutes"]
 
 MIN_PASSWORD = 8
 MAX_TOKENS = 20
 TIMEZONE_REGIONS = ("Africa/", "America/", "Antarctica/", "Asia/", "Atlantic/", "Australia/", "Europe/", "Indian/", "Pacific/", "UTC")
 
 
-DEFAULT_COLOR = "#8e8e93"       # what the color picker shows for a calendar without a color of its own
 MAX_SOURCES = 20                # calendars from files and URLs
 
 
@@ -29,17 +28,6 @@ def ics_urls(path=None):
     local = request.host_url.rstrip("/") + path
     pub = f"https://{settings['public_hostname']}{path}" if settings["public_hostname"] else None
     return local, pub
-
-
-def select_timetree(codes):
-    """Makes the TimeTree calendars with these codes the selected ones, in TimeTree's order. Calendars that stay
-    selected keep their name, color, switches and token."""
-    current = {s["id"]: s for s in timetree_sources()}
-    chosen = []
-    for calendar in settings["calendars"]:
-        if calendar["code"] in codes:
-            chosen.append(current.get(calendar["code"]) or new_source("timetree", calendar["name"], calendar["code"]))
-    settings["sources"] = chosen + [s for s in settings["sources"] if s["kind"] != "timetree"]
 
 
 @bp.post("/sync")
@@ -58,15 +46,15 @@ def _render_settings(**extra):
     local, pub = ics_urls()
     tokens = [{k: v for k, v in t.items() if k != "hash"} for t in settings["api_tokens"]]
     return render_template(
-        "settings.html", s=display.view(), state=sync.state, running=sync.lock.locked(),
+        "settings.html", s=display.view(), state=status.summary(), running=sync.lock.locked(),
         next_run=datetime.fromtimestamp(sync.next_due).strftime("%H:%M") if sync.next_due else None,
-        intervals=[(m, hours(m)) for m in range(MIN_MINUTES, MAX_MINUTES + 1, STEP_MINUTES)],
+        intervals=[(m, hours(m)) for m in range(_interval.low, _interval.high + 1, _interval.step)],
         timezones=sorted(z for z in available_timezones() if z.startswith(TIMEZONE_REGIONS)),
         default_timezone=DEFAULT_TZ or "UTC", fonts=display.FONTS, version=VERSION,
         waste=[(title, display.waste_color(title)) for title in display.waste_types()],
-        ics_local=local, ics_pub=pub, tunnel=tunnel.status, lock_enabled=auth.SETTINGS_LOCK, default_color=DEFAULT_COLOR,
-        calendar_feeds={s["id"]: ics_urls(f"/ics/{s['id']}?token={s['token']}") for s in settings["sources"]},
-        source_states=sync.state.get("sources", {}), url_minutes=URL_MINUTES,
+        ics_local=local, ics_pub=pub, tunnel=tunnel.status, lock_enabled=auth.SETTINGS_LOCK, default_color=calendars.DEFAULT_COLOR,
+        calendar_feeds={s["id"]: ics_urls(f"/ics/{s['id']}?token={s['token']}") for s in calendars.all_calendars()},
+        source_states=status.summary().get("sources", {}), url_minutes=calendars.URL_MINUTES,
         api_tokens=tokens, **extra,
     )
 
@@ -89,15 +77,16 @@ def settings_login():
     except Exception as e:  # noqa: BLE001
         flash(_("Login failed: {error}").format(error=str(e)[:200]), "err")
         return _back()
-    settings.update(email=email, password=password, calendars=cals)
+    try:
+        setting_rules.change(email=email, password=password, timetree_offer=cals)
+    except SettingError:
+        abort(400)
     if request.form.get("setup"):
-        select_timetree(set())                                         # the setup asks for the calendar next
+        calendars.choose_timetree(cals, set())                         # the setup asks for the calendar next
     else:
         # calendars TimeTree no longer offers drop out; if none is left, the first one is preselected
-        codes = {s["id"] for s in timetree_sources()} & {c["code"] for c in cals}
-        select_timetree(codes or {c["code"] for c in cals[:1]})
-    save_settings(settings)
-    sync.prune_calendars()
+        codes = {s["id"] for s in calendars.timetree()} & {c["code"] for c in cals}
+        calendars.choose_timetree(cals, codes or {c["code"] for c in cals[:1]})
     flash(_("Signed in. {count} calendars found.").format(count=len(cals)), "ok")
     return _back()
 
@@ -106,25 +95,28 @@ def settings_login():
 def settings_save():
     """Save the calendar selection and the sync interval. The setup sends one calendar_code, the settings a list."""
     try:
-        settings["interval_minutes"] = clamp(request.form["interval"])
+        values = {"interval_minutes": int(request.form["interval"])}
     except (KeyError, ValueError):
         abort(400)
-    offered = {c["code"] for c in settings["calendars"]}
+    offered = {c["code"] for c in settings["timetree_offer"]}
     if request.form.get("calendars_form"):
         codes = set(request.form.getlist("calendar")) & offered
         if not codes:
             flash(_("Choose at least one calendar."), "err")
             return _back()
-        select_timetree(codes)
+        calendars.choose_timetree(settings["timetree_offer"], codes)
     elif request.form.get("calendar_code") in offered:
-        select_timetree({request.form["calendar_code"]})
-    if request.form.get("new_token"):
-        settings["token"] = secrets.token_urlsafe(24)
-        for source in settings["sources"]:
-            source["token"] = secrets.token_urlsafe(24)
+        calendars.choose_timetree(settings["timetree_offer"], {request.form["calendar_code"]})
+    new_token = bool(request.form.get("new_token"))
+    if new_token:
+        values["token"] = secrets.token_urlsafe(24)
+    try:
+        setting_rules.change(**values)
+    except SettingError:
+        abort(400)
+    if new_token:
+        calendars.renew_tokens()
         flash(_("New token generated. Update the ICS URL in your calendar apps."), "ok")
-    save_settings(settings)
-    sync.prune_calendars()
     sync.reset_timer()
     flash(_("Settings saved."), "ok")
     if request.form.get("sync_now"):
@@ -135,22 +127,16 @@ def settings_save():
 @bp.post("/settings/calendars")
 def settings_calendars():
     """Per calendar: its name, color, whether the homepage shows it and its name tag, and whether it is part of /ics."""
-    for source in settings["sources"]:
-        name = request.form.get(f"name_{source['id']}", "").strip()[:60]
-        if name:
-            source["name"] = name
-        color = request.form.get(f"color_{source['id']}", "")
-        if re.fullmatch(r"#[0-9a-fA-F]{6}", color) and not (color == DEFAULT_COLOR and not source["color"]):
-            source["color"] = color.lower()
-        if source["kind"] == "url" and request.form.get(f"interval_{source['id']}"):
-            try:
-                source["interval_minutes"] = clamp(request.form[f"interval_{source['id']}"])
-            except ValueError:
-                abort(400)
-        source["homepage"] = bool(request.form.get(f"homepage_{source['id']}"))
-        source["feed"] = bool(request.form.get(f"feed_{source['id']}"))
-        source["tag"] = bool(request.form.get(f"tag_{source['id']}"))
-    save_settings(settings)
+    changes = {}
+    for calendar in calendars.all_calendars():
+        i = calendar["id"]
+        changes[i] = {"name": request.form.get(f"name_{i}", "").strip(), "color": request.form.get(f"color_{i}", ""),
+                      "interval": request.form.get(f"interval_{i}"), "homepage": bool(request.form.get(f"homepage_{i}")),
+                      "feed": bool(request.form.get(f"feed_{i}")), "tag": bool(request.form.get(f"tag_{i}"))}
+    try:
+        calendars.update_options(changes)
+    except ValueError:
+        abort(400)
     if request.headers.get("X-Autosave"):
         return jsonify(message=_("Settings saved."))
     flash(_("Settings saved."), "ok")
@@ -160,25 +146,22 @@ def settings_calendars():
 @bp.post("/settings/sources")
 def settings_sources():
     """Calendars from a file or a URL: add one, fetch a URL calendar now, or remove one. TimeTree's are chosen above."""
-    def find(source_id):
-        return next((s for s in settings["sources"] if s["id"] == source_id and s["kind"] != "timetree"), None) or abort(404)
+    def find(calendar_id):
+        return next((s for s in calendars.added() if s["id"] == calendar_id), None) or abort(404)
 
     if request.form.get("remove"):
-        source = find(request.form["remove"])
-        settings["sources"].remove(source)
-        save_settings(settings)
-        sync.prune_calendars()
+        calendars.remove(find(request.form["remove"])["id"])
         flash(_("Calendar removed."), "ok")
         return redirect(url_for("admin.settings_page"))
     if request.form.get("refresh"):
-        source = find(request.form["refresh"])
-        if source["kind"] == "url":
-            error = sync.refresh(source)
+        calendar = find(request.form["refresh"])
+        if calendars.is_subscribed(calendar):
+            error = sync.refresh(calendar)
             flash(_("Could not load the calendar: {error}").format(error=_(error)) if error else _("Calendar updated."),
                   "err" if error else "ok")
         return redirect(url_for("admin.settings_page"))
 
-    if sum(s["kind"] != "timetree" for s in settings["sources"]) >= MAX_SOURCES:
+    if len(calendars.added()) >= MAX_SOURCES:
         flash(_("Remove a calendar first."), "err")
         return redirect(url_for("admin.settings_page"))
     name = request.form.get("name", "").strip()[:60]
@@ -188,81 +171,43 @@ def settings_sources():
             raw = upload.read(sync.MAX_SOURCE_BYTES + 1)
             if len(raw) > sync.MAX_SOURCE_BYTES:
                 raise ValueError("The file is too large.")
-            source = new_source("file", name or upload.filename.rsplit(".", 1)[0][:60] or _("Calendar"))
-            sync.store_source(source, raw)
+            calendars.add_uploaded(name or upload.filename.rsplit(".", 1)[0][:60] or _("Calendar"), raw)
         elif url:
-            parts = urllib.parse.urlsplit(url)
-            if parts.scheme.lower() not in ("https", "http", "webcal") or not parts.hostname or len(url) > 2000:
-                raise ValueError("Enter an address that starts with https://, http:// or webcal://.")
-            source = new_source("url", name or parts.hostname, url=url,
-                                interval_minutes=clamp(request.form.get("interval") or URL_MINUTES))
-            found = sync.fetch_url(source)
+            calendars.add_subscribed(name, url, request.form.get("interval"))
         else:
             raise ValueError("Choose a file or enter an address.")
     except ValueError as e:
-        sync.prune_calendars()                                         # a half-stored calendar does not stay
         flash(_("Could not load the calendar: {error}").format(error=_(str(e))), "err")
         return redirect(url_for("admin.settings_page"))
-    settings["sources"].append(source)
-    save_settings(settings)
-    if source["kind"] == "url":
-        sync.state.setdefault("sources", {})[source["id"]] = {"last_run": sync.time.time(), "ok": True, "message": "OK",
-                                                               "last_success": sync._now(), "format": found}
     flash(_("Calendar added."), "ok")
     return redirect(url_for("admin.settings_page"))
 
 
-def _number(name, low, high):
+def _form_number(name):
     try:
-        return max(low, min(high, int(request.form.get(name, settings[name]))))
+        return int(request.form.get(name, settings[name]))
     except ValueError:
         abort(400)
-
-
-def _choice(name, allowed):
-    value = request.form.get(name, settings[name])
-    if value not in allowed:
-        abort(400)
-    return value
 
 
 @bp.post("/settings/display")
 def settings_display():
     """Homepage appearance: language, time and date, greeting, weather, background and font."""
-    zone = request.form.get("timezone", settings["timezone"])
-    color = request.form.get("background_color", settings["background_color"])
-    if (zone and zone not in available_timezones()) or not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
-        abort(400)
-    new = {
-        "timezone": zone, "background_color": color,
-        "language": _choice("language", ("auto", *LANGUAGES)),
-        "appearance": _choice("appearance", ("auto", "light", "dark")),
-        "time_format": _choice("time_format", ("24", "12")),
-        "date_style": _choice("date_style", ("long", "numeric")),
-        "clock_style": _choice("clock_style", ("digital", "analog")),
-        "weather_unit": _choice("weather_unit", ("celsius", "fahrenheit")),
-        "weather_forecast": _choice("weather_forecast", ("off", "hours", "days")),
-        "background_type": _choice("background_type", ("photo", "color")),
-        "background_every": _choice("background_every", (*display.BACKGROUND_SECONDS, "custom")),
-        "background_minutes": _number("background_minutes", 1, 1440),
-        "font_family": _choice("font_family", tuple(display.FONTS)),
-        "clock_size": _number("clock_size", 50, 200),
-        "background_blur": _number("background_blur", 0, 50),
-        "background_brightness": _number("background_brightness", 20, 100),
-        "font_size": _number("font_size", 70, 150),
-        "font_weight": _number("font_weight", 300, 700),
-        "upcoming_days": _number("upcoming_days", 3, 14),
-        "tasks_enabled": bool(request.form.get("tasks_enabled")),
-        "show_seconds": bool(request.form.get("show_seconds")),
-        "greeting_enabled": bool(request.form.get("greeting_enabled")),
-        "weather_enabled": bool(request.form.get("weather_enabled")),
-        "greeting_name": request.form.get("greeting_name", settings["greeting_name"]).strip()[:40],
-    }
+    form = request.form
+    new = {name: form.get(name, settings[name]) for name in (
+        "timezone", "background_color", "language", "appearance", "time_format", "date_style", "clock_style",
+        "weather_unit", "weather_forecast", "background_type", "background_every", "font_family")}
+    new.update({name: _form_number(name) for name in (
+        "background_minutes", "clock_size", "background_blur", "background_brightness", "font_size", "font_weight",
+        "upcoming_days")})
+    new.update({name: bool(form.get(name)) for name in (
+        "tasks_enabled", "show_seconds", "greeting_enabled", "weather_enabled")})
+    new["greeting_name"] = form.get("greeting_name", settings["greeting_name"]).strip()
     message = _("Settings saved.")
     city = request.form.get("weather_city", settings["weather_city"]).strip()[:80]
+    clear_weather = city != settings["weather_city"] or settings["weather_unit"] != new["weather_unit"]
     if city != settings["weather_city"]:
         new.update(weather_city=city, weather_lat=None, weather_lon=None)
-        display.weather.clear()
         if city:
             try:
                 place = display.geocode(city)
@@ -272,11 +217,12 @@ def settings_display():
                 new.update(weather_lat=place[0], weather_lon=place[1], weather_city=place[2])
             else:
                 message = _("Place not found.")
-    if settings["weather_unit"] != new["weather_unit"]:
+    try:
+        setting_rules.change(**new)
+    except SettingError:
+        abort(400)
+    if clear_weather:
         display.weather.clear()
-    settings.update(new)
-    save_settings(settings)
-    apply_timezone()
     if request.headers.get("X-Autosave"):
         return jsonify(message=message, weather_city=settings["weather_city"])
     flash(message, "ok")
@@ -288,11 +234,11 @@ def settings_waste():
     """Waste collection calendar: upload, remove, colors and whether the homepage shows it."""
     upload = request.files.get("waste_file")
     enabled = bool(request.form.get("waste_enabled"))
-    if request.form.get("remove"):
+    removing = bool(request.form.get("remove"))
+    colors, day_before = dict(settings["waste_colors"]), bool(request.form.get("waste_day_before"))
+    if removing:
         WASTE_FILE.unlink(missing_ok=True)
-        settings["waste_colors"] = {}
-        settings["waste_day_before"] = False
-        enabled = False
+        colors, day_before, enabled = {}, False, False
     elif upload and upload.filename:
         raw = upload.read(display.WASTE_MAX_BYTES + 1)
         if len(raw) > display.WASTE_MAX_BYTES:
@@ -310,12 +256,11 @@ def settings_waste():
         enabled = True
     for index, title in enumerate(display.waste_types()):
         color = request.form.get(f"waste_color_{index}", "")
-        if re.fullmatch(r"#[0-9a-fA-F]{6}", color):
-            settings["waste_colors"][title] = color
-    settings["waste_enabled"] = enabled
-    if not request.form.get("remove"):
-        settings["waste_day_before"] = bool(request.form.get("waste_day_before"))
-    save_settings(settings)
+        if setting_rules.is_color(color):
+            colors[title] = color
+    if not removing:
+        day_before = bool(request.form.get("waste_day_before"))
+    setting_rules.change(waste_colors=colors, waste_enabled=enabled, waste_day_before=day_before)
     if request.headers.get("X-Autosave"):
         return jsonify(message=_("Settings saved."))
     flash(_("Settings saved."), "ok")
@@ -325,31 +270,30 @@ def settings_waste():
 @bp.post("/settings/tunnel")
 def settings_tunnel():
     """Cloudflare tunnel and the areas it may reach."""
+    values = {}
     raw = request.form.get("tunnel_token", "").strip()
     if raw:
         m = tunnel.TOKEN_RE.search(raw)   # also accepts a pasted "cloudflared ... --token XYZ" command
         if not m:
             flash(_("Tunnel token not recognized (it normally starts with “eyJ”)."), "err")
             return redirect(url_for("admin.settings_page"))
-        settings["tunnel_token"] = m.group(0)
+        values["tunnel_token"] = m.group(0)
     if request.form.get("clear_token"):
-        settings["tunnel_token"] = ""
-
-    host = request.form.get("public_hostname", "").strip().lower()
-    if host and not re.fullmatch(r"[a-z0-9]([a-z0-9.\-]*[a-z0-9])?", host):
-        flash(_("Invalid hostname."), "err")
-        return redirect(url_for("admin.settings_page"))
-    settings["public_hostname"] = host
-
-    chosen = request.form.getlist("public_areas")
-    settings["public_areas"] = [area for area in PUBLIC_AREAS if area in chosen]
-
+        values["tunnel_token"] = ""
+    values["public_hostname"] = request.form.get("public_hostname", "").strip().lower()
+    values["public_areas"] = [a for a in PUBLIC_AREAS if a in request.form.getlist("public_areas")]
     want = bool(request.form.get("tunnel_enabled"))
-    if want and not settings["tunnel_token"]:
+    if want and not values.get("tunnel_token", settings["tunnel_token"]):
         flash(_("Enter the tunnel token first to enable the tunnel."), "err")
         want = False
-    settings["tunnel_enabled"] = want
-    save_settings(settings)
+    values["tunnel_enabled"] = want
+    try:
+        setting_rules.change(**values)
+    except SettingError as error:
+        if str(error) != "public_hostname":
+            raise
+        flash(_("Invalid hostname."), "err")
+        return redirect(url_for("admin.settings_page"))
     tunnel.restart.set()
     flash(_("Sharing settings saved."), "ok")
     return redirect(url_for("admin.settings_page"))
@@ -364,8 +308,7 @@ def settings_unlock():
         if error:
             flash(error, "err")
             return redirect(url_for("admin.settings_page"))
-        settings["lock_hash"] = auth.hash_password(password)
-        save_settings(settings)
+        setting_rules.change(lock_hash=auth.hash_password(password))
     else:
         result = auth.try_unlock(password)
         if result != "ok":
@@ -391,8 +334,7 @@ def settings_password():
     if error:
         flash(error, "err")
         return redirect(url_for("admin.settings_page"))
-    settings["lock_hash"] = auth.hash_password(password)
-    save_settings(settings)
+    setting_rules.change(lock_hash=auth.hash_password(password))
     auth.close_other_sessions()
     flash(_("Password saved."), "ok")
     response = redirect(url_for("admin.settings_page"))
@@ -420,11 +362,10 @@ def settings_token_create():
         flash(_("Too many tokens. Revoke one first."), "err")
         return redirect(url_for("admin.settings_page"))
     value = "dt_" + secrets.token_urlsafe(32)
-    settings["api_tokens"].append({
+    setting_rules.change(api_tokens=settings["api_tokens"] + [{
         "id": secrets.token_hex(6), "name": name, "hash": auth.token_hash(value),
         "write": request.form.get("access") == "write", "created": date.today().isoformat(), "last_used": None,
-    })
-    save_settings(settings)
+    }])
     return _render_settings(new_token={"name": name, "value": value})
 
 
@@ -434,8 +375,7 @@ def settings_token_revoke():
     remaining = [t for t in settings["api_tokens"] if t["id"] != token_id]
     if len(remaining) == len(settings["api_tokens"]):
         abort(404)
-    settings["api_tokens"] = remaining
-    save_settings(settings)
+    setting_rules.change(api_tokens=remaining)
     flash(_("Token revoked."), "ok")
     return redirect(url_for("admin.settings_page"))
 
@@ -443,17 +383,17 @@ def settings_token_revoke():
 @bp.post("/settings/notify")
 def settings_notify():
     """Where sync failures are reported. The URL is stored encrypted and never shown again."""
-    url = request.form.get("notify_url", "").strip()
-    if url:
-        if not re.fullmatch(r"https?://[^\s]+", url) or len(url) > 500:
-            flash(_("The address must start with http:// or https://."), "err")
-            return redirect(url_for("admin.settings_page"))
-        settings["notify_url"] = url
+    url = request.form.get("notify_url", "").strip() or settings["notify_url"]    # empty = keep the stored address
     if request.form.get("clear_notify"):
-        settings["notify_url"] = ""
+        url = ""
     fmt = request.form.get("notify_format", settings["notify_format"])
-    settings["notify_format"] = fmt if fmt in notify.FORMATS else "ntfy"
-    save_settings(settings)
+    try:
+        setting_rules.change(notify_url=url, notify_format=fmt if fmt in setting_rules.choices("notify_format") else "ntfy")
+    except SettingError as error:
+        if str(error) != "notify_url":
+            raise
+        flash(_("The address must start with http:// or https://."), "err")
+        return redirect(url_for("admin.settings_page"))
     if request.form.get("test") and settings["notify_url"]:
         if notify.test():
             flash(_("Test message sent."), "ok")

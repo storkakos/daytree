@@ -12,18 +12,20 @@ from cryptography.fernet import InvalidToken
 from flask import Blueprint, jsonify, render_template, request
 from icalendar import Calendar
 
-from daytree import VERSION
+from daytree import VERSION, calendars
 from daytree.auth import is_public
-from daytree.core import (BACKGROUND_FILE, DEFAULTS, LANGUAGES, SECRET_KEYS, WASTE_FILE, effective_timezone, needs_setup,
-                          read_encrypted, settings)
+from daytree import settings as setting_rules
+from daytree.core import BACKGROUND_FILE, WASTE_FILE, read_encrypted
+from daytree.settings import DEFAULTS, LANGUAGES, SECRET_KEYS, effective_timezone, needs_setup, settings
 from daytree.i18n import _, hours, language
-from daytree.sync import as_json, local_time, occurrences
-from daytree.sync import state as sync_state
+from daytree.calendars import as_json, local_time, occurrences
+from daytree import status
 
 bp = Blueprint("display", __name__)
 
 SYSTEM_FONT = '-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif'
-FONTS = {"system": None, "inter": "Inter", "nunito": "Nunito", "poppins": "Poppins", "lora": "Lora", "playfair": "Playfair Display"}
+FONT_NAMES = {"inter": "Inter", "nunito": "Nunito", "poppins": "Poppins", "lora": "Lora", "playfair": "Playfair Display"}
+FONTS = {key: FONT_NAMES.get(key) for key in setting_rules.choices("font_family")}     # None = the system font
 WASTE_MAX_BYTES = 2 * 1024 * 1024
 # First match in the lowercase collection name; the user can change every color in the settings
 WASTE_COLORS = (("bio", "#8b5a2b"), ("papier", "#2f6fde"), ("paper", "#2f6fde"), ("gelb", "#f2c40f"), ("plast", "#f2c40f"),
@@ -55,10 +57,10 @@ def view():
     v["has_notify_url"] = bool(settings["notify_url"])
     v["interval_label"] = hours(settings["interval_minutes"])
     # A calendar URL can hold a private token: pages only see its host
-    v["sources"] = [{**{k: val for k, val in s.items() if k != "url"},
-                     "host": urllib.parse.urlsplit(s["url"]).hostname if s["kind"] == "url" else None} for s in settings["sources"]]
-    v["calendar_name"] = ", ".join(s["name"] for s in settings["sources"] if s["kind"] == "timetree")
-    v["timetree_codes"] = [s["id"] for s in settings["sources"] if s["kind"] == "timetree"]
+    v["calendars"] = [{**{k: val for k, val in s.items() if k != "url"},
+                     "host": urllib.parse.urlsplit(s["url"]).hostname if calendars.is_subscribed(s) else None} for s in calendars.all_calendars()]
+    v["calendar_name"] = ", ".join(s["name"] for s in calendars.timetree())
+    v["timetree_codes"] = [s["id"] for s in calendars.timetree()]
     return v
 
 
@@ -139,13 +141,12 @@ def freshness():
     than two sync intervals. Empty while everything is fresh."""
     if needs_setup():
         return ""
-    last = sync_state["last_success"]
-    if last is None:
-        return _("Calendar not updated yet") if sync_state["ok"] is False else ""
-    age = (datetime.now(timezone.utc) - datetime.fromisoformat(last)).total_seconds()
-    if sync_state["ok"] is not False and age < settings["interval_minutes"] * 120 + 1800:
+    stale = status.staleness(settings["interval_minutes"])
+    if stale is None:
         return ""
-    minutes = max(1, int(age // 60))
+    if stale[0] == "never":
+        return _("Calendar not updated yet")
+    minutes = stale[1]
     if minutes < 120:
         return _("Last updated {count} min ago").format(count=minutes)
     if minutes < 48 * 60:

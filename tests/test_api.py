@@ -5,7 +5,7 @@ from datetime import date, timedelta
 import pytest
 from conftest import ORIGIN, use_calendar
 
-from daytree import core, sync
+from daytree import settings as cfg, sync
 
 TODAY = date.today()
 
@@ -26,7 +26,7 @@ def calendar():
 
 def test_calendars(client, calendar):
     assert client.get("/api/calendars").get_json() == {"calendars": [{"id": "fam123", "name": "Family", "color": None}]}
-    core.settings["sources"] = []
+    cfg.settings["calendars"] = []
     assert client.get("/api/calendars").get_json() == {"calendars": []}
 
 
@@ -96,3 +96,14 @@ def test_sync_already_running(client, monkeypatch):
     with sync.lock:
         r = client.post("/api/sync", headers=headers)
     assert r.status_code == 409 and r.get_json()["started"] is False
+
+
+def test_status_has_its_fields_but_not_the_alert_flag(client):
+    from daytree import status
+    status.state["alerted"] = True
+    try:
+        body = client.get("/api/status").get_json()
+    finally:
+        status.state.pop("alerted", None)
+    assert {"last_run", "last_success", "ok", "message", "events", "running", "tunnel"} <= set(body)
+    assert "alerted" not in body

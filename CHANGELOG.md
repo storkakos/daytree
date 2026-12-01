@@ -7,6 +7,81 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.33.9] - 2026-12-01
+
+Internal clean-up of how stale events and sync notices are decided; the homepage note and the notices are unchanged.
+
+### Internal
+
+- The sync-status module decides how stale the events are and whether a failure or recovery notice is due, and keeps the flag that remembers a delivered notice. The homepage only words the note and `notify` only sends (#118).
+
+## [0.33.8] - 2026-12-01
+
+Internal clean-up of how each Calendar's fetch status is kept; nothing looks different.
+
+### Internal
+
+- Each Calendar's fetch result is recorded in the sync-status module, which also decides when a refresh is due. The Calendars module tells it to forget a Calendar when it drops one. The status lines and `/api/status` are unchanged (#117).
+
+## [0.33.7] - 2026-12-01
+
+Internal clean-up of how the sync status is kept; nothing looks different.
+
+### Internal
+
+- The sync status has its own module, and the sync run records its result through it. `/api/status` no longer returns the internal `alerted` flag; its other fields are unchanged. An existing `state.json` loads as before (#116).
+
+## [0.33.6] - 2026-12-01
+
+Internal clean-up: Calendars are called by the names in `GLOSSARY.md`. Existing installations and old backups keep working.
+
+### Internal
+
+- The stored setting `sources` is now `calendars`, and the TimeTree offer (formerly `calendars`) is `timetree_offer`. Settings and backups made before this version are migrated when they are read; new backups use the new keys, so a backup made now does not restore on an older version (#103).
+- The code says `calendar` and `calendar_id` where it said `source` and `source_id`. The feeds, `/api/calendars`, event JSON and form fields are unchanged.
+
+## [0.33.5] - 2026-12-01
+
+Internal clean-up of how settings are written; nothing looks or behaves differently.
+
+### Internal
+
+- Restoring a backup replaces the settings through the settings module, and a test now fails if any code outside it writes settings (#115).
+
+## [0.33.4] - 2026-12-01
+
+Internal clean-up of how security settings are checked and saved; nothing looks or behaves differently.
+
+### Internal
+
+- The tunnel, padlock password and API token forms, and the API token's "last used" date, change settings only through the settings module (#114). The tunnel token format and the host name are checked by its rules.
+
+## [0.33.3] - 2026-12-01
+
+Internal clean-up of how settings are checked and saved; nothing looks or behaves differently.
+
+### Internal
+
+- Every setting's rule now lives in one settings module (#112).
+- The sign-in, sync interval, waste collection and notification forms change settings only through that module (#113).
+
+## [0.33.2] - 2026-12-01
+
+Restoring a backup now keeps settings within the values the settings form allows, so the homepage no longer breaks.
+
+### Fixed
+
+- A restore clamps numbers (such as days ahead or clock size) to their allowed range and resets unknown choices (such as the font or appearance) to their default. Values of the wrong type are still refused.
+
+## [0.33.1] - 2026-12-01
+
+Restoring a backup now checks calendars as thoroughly as the other settings do.
+
+### Fixed
+
+- A restore removes the stored events and sync status of calendars that are not in the backup.
+- A restored calendar field of the wrong type (for example the name tag, color or token) falls back to its default.
+
 ## [0.33.0] - 2026-11-07
 
 ### Changed
@@ -366,6 +441,15 @@ First public beta. Tested end to end with a real TimeTree account, a Cloudflare 
 - Behavior after a Cloudflare tunnel token is revoked has not been tested.
 
 [Unreleased]: https://github.com/storkakos/daytree/compare/v0.33.0...dev
+[0.33.9]: https://github.com/storkakos/daytree/compare/v0.33.8...v0.33.9
+[0.33.8]: https://github.com/storkakos/daytree/compare/v0.33.7...v0.33.8
+[0.33.7]: https://github.com/storkakos/daytree/compare/v0.33.6...v0.33.7
+[0.33.6]: https://github.com/storkakos/daytree/compare/v0.33.5...v0.33.6
+[0.33.5]: https://github.com/storkakos/daytree/compare/v0.33.4...v0.33.5
+[0.33.4]: https://github.com/storkakos/daytree/compare/v0.33.3...v0.33.4
+[0.33.3]: https://github.com/storkakos/daytree/compare/v0.33.2...v0.33.3
+[0.33.2]: https://github.com/storkakos/daytree/compare/v0.33.1...v0.33.2
+[0.33.1]: https://github.com/storkakos/daytree/compare/v0.33.0...v0.33.1
 [0.33.0]: https://github.com/storkakos/daytree/compare/v0.32.0...v0.33.0
 [0.32.0]: https://github.com/storkakos/daytree/compare/v0.31.1...v0.32.0
 [0.31.1]: https://github.com/storkakos/daytree/compare/v0.31.0...v0.31.1

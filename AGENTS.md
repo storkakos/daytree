@@ -1,4 +1,4 @@
-# AGENT.md — instructions for the implementing AI agent
+# AGENTS.md — instructions for the implementing AI agent
 
 Read this file completely before touching anything. It is the single source of truth for what this
 repository must do, what has already been built and what has **not** been verified. Planned work is
@@ -76,13 +76,16 @@ Cloudflare tunnel ──► :8080 (Cf-* hdrs) ├─► gunicorn (1 worker, 4 th
 | Path | Purpose |
 |---|---|
 | `app.py` | Entry point for gunicorn (`app:app`). Builds the app and starts the background threads. |
-| `daytree/core.py` | Data paths, the encryption key, encrypted files, the settings and the time zone. No Flask. |
+| `daytree/core.py` | Data paths, the encryption key and the encrypted files. No Flask. |
+| `daytree/settings.py` | **Every setting's default and rule** (`RULES`: flag, text with a length limit, data, number with range and step, choice, subset, color, colors, address, time zone, tunnel token, host name; `DEFAULTS` derives from it), migrating old keys, `load()`/`save()`, the shared `settings` dict, the time zone, `theme()`, and `change(**values)`: plain values, all checked first, applied all or none, one save, the time zone applied; a value breaking a rule raises `SettingError`. Values from storage or a backup are corrected instead (`normalize()`: numbers clamped, unknown choices back to their default); wrong types in a backup are refused (`check_types()`). A new setting gets its default and rule here, and nowhere else. **It is the only code that writes the shared settings** (`settings.change()`, `replace()` for a restore, `save()`; `calendars.py` writes only `settings["calendars"]`): nothing else assigns to, updates, clears or saves `settings` or writes `settings.enc`. `tests/test_settings.py` scans the package source and fails on a violation. The `calendars` setting (the Calendars) is the Calendars module's; `timetree_offer` is the TimeTree offer. `normalize()` migrates the pre-0.33.6 keys (`sources` → `calendars`, old `calendars` → `timetree_offer`). No Flask. |
+| `daytree/calendars.py` | What a Calendar is: defaults, kinds (TimeTree, Uploaded, Subscribed), the id rule, creating one, normalizing stored Calendars (legacy migrations, field fallback, identity drops) and the questions the rest of the app asks (all, find, TimeTree, homepage, Combined feed), each Calendar's stored events (store, load, prune, count, the legacy unencrypted file move) and the occurrences in a date range, which carry the Calendar's name, Name tag, color and id, the commands that change Calendars (choose from the TimeTree offer, add an Uploaded or Subscribed calendar, update options from plain values, renew tokens, remove, replace all on restore; each one that drops Calendars also drops their stored events and sync status), and the feeds: the Combined feed text (UIDs kept unique, named after the Calendar when there is one), a Calendar feed after its own token check, and the `/api/calendars` listing. Python code outside it asks these instead of checking `kind` or flags; templates may still read `kind`. **It is the only code that writes Calendars:** nothing else assigns to or mutates `settings["calendars"]` or writes or deletes the stored-event files (`core.py` only defines their location). `tests/test_settings.py` scans the package source and fails on a violation. New calendar code goes into this module. |
 | `daytree/auth.py` | Access control: internal and public side, shared areas, CSRF check, API and ICS tokens, padlock. |
-| `daytree/sync.py` | TimeTree login and export, calendars from files and URLs, ICS repair, the scheduler, and reading events from the stored calendars. |
+| `daytree/status.py` | The sync status: the result of the last TimeTree sync (`started()`, `record(ok, message, events, when=None)`), its in-memory `state`, `summary()` (a read-only copy without the internal `alerted` flag, for the settings page, the homepage note and `/api/status`) and `save()`/`load()` of `state.json`. Time can be passed in (`when`). Nothing else writes the overall status. It also keeps each Calendar's last fetch result: `record_calendar(calendar_id, format=None, error=None, when=None)` (never the address), `calendar_status()`, `last_fetch()` (the refresh decides what is due from it) and `forget()`, which the Calendars module calls when it drops a Calendar. Only `status` writes the per-calendar results (the `sources` key in `state.json`); it answers `staleness(interval_minutes, when=None)` (none, never synced, or the age) and `notice_due(enabled)` ("failure", "recovery" or none), and `delivered(notice)` keeps the `alerted` flag: only `status` touches it. The homepage words the freshness note and `notify` only sends. No Flask. |
+| `daytree/sync.py` | TimeTree login and export, calendars from files and URLs, ICS repair and the scheduler. It hands fetched events to `calendars.save()` and never touches stored-event files, and records a Subscribed calendar's fetch result through `status.record_calendar()`. |
 | `daytree/pages.py` | Events from a Contao calendar month view (school websites without a subscription): event links whose title carries the date, following the next-month link on the same server for `MONTHS`. `sync.fetch_url()` uses it when an address is not an ICS file. |
 | `daytree/tunnel.py` | The `cloudflared` supervisor. |
 | `daytree/display.py` | The homepage, `/kiosk` and their data: config, events, weather, background photos, waste bins. |
-| `daytree/api.py` | Tasks API, `/api/status`, `/ping`, `/ics` (all calendars switched on for the feed, combined) and `/ics/<id>` (one calendar, its own token); `/calendar.ics` redirects to `/ics`. |
+| `daytree/api.py` | Tasks API, `/api/status`, `/ping`, `/ics` and `/ics/<id>` (the routes only map HTTP to `calendars.combined_feed_text()` and `calendars.feed_text()`); `/calendar.ics` redirects to `/ics`. |
 | `daytree/admin.py` | The settings pages and their forms. |
 | `daytree/web.py` | Builds the Flask app from the areas above, registers the access guard and starts the threads. |
 | `daytree/i18n.py` | German translations (English strings are the keys) and the language of a request. |
@@ -117,7 +120,7 @@ Legacy `/data/settings.json` (plaintext, from an earlier iteration) is migrated 
 A backup from **Settings → Backup** (`daytree/backup.py`) is a JSON file with a readable header (`format`, `version`,
 `app`, scrypt parameters and salt) and `data`: settings, tasks and waste ICS, Fernet-encrypted with a key derived from
 the backup password. A restore refuses scrypt parameters outside what real backups use, checks every settings type,
-task and the waste calendar, and only then replaces anything; old settings formats go through `core.normalize()`.
+task and the waste calendar, and only then replaces anything; old settings formats go through `settings.normalize()`.
 
 ### HTTP routes
 
@@ -221,6 +224,33 @@ real TimeTree/Cloudflare credentials**.
 - After the split into the `daytree/` package (2026-11-02): the image builds, the container becomes healthy as uid 1000,
   `tests/port_check.py` prints `ALL OK`, the key and settings files have mode 600, and `pytest` passes on Linux.
 
+### Verified for 0.33.9 in the real app (2026-12-02, Docker, built from `dev`, before the release to `main`)
+
+Covers every change since 0.33.0 (0.33.1–0.33.9). Throwaway container on `127.0.0.1:8099`, real TimeTree test account,
+an events-page and an ICS Subscribed calendar, a real waste ICS and a real Cloudflare test tunnel.
+
+- Sign-in, calendar choice and sync (TimeTree with all-day, timed and colored events; both Subscribed calendars OK),
+  waste upload, display, notification, padlock password, API token and tunnel forms.
+- The homepage, `/kiosk`, `/settings`, `/ics` and `/ics/<id>` with their tokens; `/api/status` no longer has `alerted`.
+- Backup and restore bring back a removed Subscribed calendar; its events return with the next fetch.
+- The tunnel reaches `connected`. From the public hostname, with no area, `ics`, `homepage`, `api` and all three
+  shared: `/ping` always 200, every other path as in the access table, `/settings` and every `POST /settings/…`
+  always 404, the API only with a token. Right after saving the tunnel settings Cloudflare answered 502/530 for a few
+  seconds while the connection was renewed.
+- The TimeTree password, the tunnel token, the backup password, the API token, the ICS token and the calendar
+  addresses were not found in plaintext in `/data`, `/secrets`, the container log or process arguments; the key and
+  settings files have mode 600; the app and `cloudflared` run as `appuser`.
+- Not checked: Outlook or Google refreshing the feed, and a revoked tunnel token.
+
+### Verified for 0.33.2 (2026-12-01, pytest only; not run in the real app or on Docker)
+
+- A restore clamps numbers and resets unknown choices to their default with the limits of the settings form (the rules in `daytree/settings.py`, applied by `settings.normalize()`); the homepage and `/kiosk` answer 200 after restoring `font_family: comic` (tests in `tests/test_backup.py`). Wrong types are still refused.
+
+### Verified for 0.33.1 (2026-12-01, pytest only; not run in the real app or on Docker)
+
+- A restore prunes event files and sync status of calendars missing from the backup, and a per-calendar field of the
+  wrong type falls back to its default (tests in `tests/test_backup.py`).
+
 ### Verified (by the pytest suite in `tests/`, with TimeTree HTTP mocked and a fake `cloudflared` script)
 
 - Settings are encrypted at rest; legacy plaintext is migrated and deleted; key is stored outside `/data`.
@@ -295,6 +325,8 @@ dependencies give. After a change, update section 4 of this file with what you a
 ### Architecture
 
 - Keep the single-worker constraint.
+- Only `daytree/settings.py` writes the shared settings; everything else calls `settings.change()` or `replace()`. A source-scanning test enforces it.
+- Only `daytree/calendars.py` writes Calendars (`settings["calendars"]` and the stored-event files); everything else calls its commands. A source-scanning test enforces it.
 - Put new code into the module of its area in `daytree/`. `web.py` only joins the areas, and `core.py` stays free of
   Flask.
 - Keep dependencies minimal; every new package must be justified (image size).
@@ -315,22 +347,52 @@ dependencies give. After a change, update section 4 of this file with what you a
 - Settle open questions in an issue before building it.
 - Use one branch per issue, for example `feature/19-waste-bins`. It goes by pull request into `dev`, then `dev` goes
   into `main`. The pull request closes the issue with `Closes #19`.
-- A pull request into `dev` is merged as soon as its checks pass, so the owner can test it on the test box. Merges
-  into `main` and GitHub releases need the owner's approval.
+- Work each issue in its own git worktree on that branch, so several issues never share a checkout. Remove the
+  worktree and the local branch once the pull request is merged.
+- A pull request into `dev` is merged as soon as its checks pass, so the owner can test it on the test box. Check that
+  every check reports success (`gh pr checks <n> --json state`) before merging; a piped or filtered watch command can
+  hide a failure. Merges into `main` and GitHub releases need the owner's approval.
+- A pull request into `dev` does not close its issue, because `Closes #n` only works on the default branch. Close the
+  issue by hand after the merge, naming the pull request.
+- If the machine has no git identity, commit and tag with the owner's GitHub noreply address passed per command
+  (`git -c user.name=… -c user.email=… commit`). Do not change the git config.
 
 ### Quality
 
 - When you finish a task, run `pytest`. CI runs it on Linux, where the file-mode and tunnel tests are not skipped.
 - Every bug gets a test: reproduce the fault first, then fix it.
-- A fix is finished only after it was checked in the real app. Say plainly what could not be checked.
+- A pull request into `dev` is finished with `pytest` and green checks; it is not checked in the real app. Say so
+  plainly in the pull request. The real app is checked once, before `dev` is merged into `main` (see Releases).
+- Check the real app in a throwaway container next to any running installation: `docker build -t daytree-check .`,
+  run it on `127.0.0.1:8099` with its own named volumes, send form posts with a matching `Origin` header, and remove the
+  container, volumes and image afterwards. Test credentials and calendar addresses come from the owner and stay outside
+  the repository; pass a password to the app only in a form post read from a temporary file, never in argv.
 - Check `README.md` and `CHANGELOG.md` after every change, and correct them when they no longer match the app.
   Add every visible change to `CHANGELOG.md` under `Unreleased` right away, not at release time.
 
+### Model routing
+
+- **Haiku** (subagents only): summarising issues and pull requests, extracting facts from logs or CI output,
+  reformatting changelog and README text, and the German translations in `daytree/i18n.py`. Never code, tests, access
+  rules or anything that touches secrets.
+- **Sonnet** (main model for an issue, effort low; medium for refactors across several modules or hard bugs): code,
+  tests, integrations, diagnosis, pull requests.
+- **Opus** (advisor, effort low, asked as a subagent): unclear requirements, architecture and security questions,
+  before a larger decision, after two failed attempts at the same problem, and a final review before a release to
+  `main`. Not for routine work.
+- The agent that coordinates several issues (herdr, worktrees) may itself run on Opus; it reviews and merges, and the
+  issues are worked by Sonnet.
+
 ### Releases
 
-- Every issue that changes what users get raises the version in its own branch: bug fixes raise the last number
-  (`x.x.+`), new functions the middle number (`x.+.x`) and very large changes the first number (`+.x.x`). Refactoring,
-  tests, CI and changes to text only raise nothing; their notes, if any, wait under `Unreleased` for the next version.
+- Every issue that changes the code shipped in the image raises the version in its own branch, so two builds never
+  share a number: bug fixes, corrections, refactoring, rewrites and dependency updates raise the last number
+  (`x.x.+`), new functions the middle number (`x.+.x`) and very large changes the first number (`+.x.x`). Changes to
+  tests, CI or docs only raise nothing; their notes, if any, wait under `Unreleased` for the next version. Refactoring
+  gets a short line starting with `Internal:` in the changelog, saying that nothing visible changes.
+- Raise the version even when no GitHub release follows yet, so `dev` can be several versions ahead of the release
+  running in production. Each of those versions gets its own changelog section and tag; the next GitHub release
+  collects all of them.
 - Steps in the issue's branch, before the pull request:
   1. Set `VERSION` in `daytree/__init__.py`.
   2. Move the notes under `Unreleased` in `CHANGELOG.md` to a section with the version and date, start it with one
@@ -340,8 +402,14 @@ dependencies give. After a change, update section 4 of this file with what you a
   `git tag -a vx.y.z -m "Release x.y.z"`.
 - `dev` goes into `main` only when the owner says so. Then:
   1. Run `pytest`, and check `README.md` and `CHANGELOG.md` against the app.
-  2. Merge `dev` into `main` by pull request.
-  3. Publish a GitHub release for the newest version. Below 1.0.0 name it `vx.y.z (Beta)` and mark it as pre-release.
+  2. Check the real app in the throwaway container: every change since the last GitHub release, sign-in and sync,
+     the calendars, the homepage and `/kiosk`, the feeds with their tokens, backup and restore, and that no secret
+     appears in plaintext in `/data`, `/secrets` or the logs. Also start the Cloudflare tunnel with the owner's test
+     token and hostname: the status reaches connected, each shared area (none, `ics`, `homepage`, `api`) answers from
+     the public hostname as in the access table, and `/settings` is never reachable there. Record what was checked in
+     section 4.
+  3. Merge `dev` into `main` by pull request.
+  4. Publish a GitHub release for the newest version. Below 1.0.0 name it `vx.y.z (Beta)` and mark it as pre-release.
      From 1.0.0 on name it `vx.y.z` and publish it as a normal release. Use every changelog section since the last
      GitHub release as the text, and add upgrade notes.
 
@@ -365,3 +433,19 @@ calendar, and a choice of which calendars appear on the homepage.
 - Anyone with both `/data` and `/secrets` (or the running container) can decrypt the settings — the password
   must be recoverable because the TimeTree API needs it.
 - Only the *event preview* in the dashboard is limited to the next 60 days / 15 entries; the ICS file contains everything the exporter returns.
+
+---
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in this repo's GitHub Issues (`storkakos/daytree`), managed with the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default triage labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one root `GLOSSARY.md` and `docs/adr/`, created lazily. See `docs/agents/domain.md`.

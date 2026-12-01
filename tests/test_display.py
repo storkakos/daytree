@@ -7,7 +7,7 @@ from unittest import mock
 import pytest
 from conftest import ORIGIN, PUBLIC, ROOT
 
-from daytree import VERSION, core, display
+from daytree import VERSION, core, display, settings as cfg
 
 WASTE_DAY = date.today().strftime("%Y%m%d")
 WASTE_ICS = (
@@ -36,13 +36,13 @@ def titles(day):
 def test_waste_upload_validated(client, upload):
     assert client.get("/api/waste").get_json() == {"enabled": False}
     upload(b"not a calendar", waste_enabled="1")
-    assert not core.WASTE_FILE.exists() and core.settings["waste_enabled"] is False
+    assert not core.WASTE_FILE.exists() and cfg.settings["waste_enabled"] is False
     assert upload(b"x" * (display.WASTE_MAX_BYTES + 1)).status_code == 302 and not core.WASTE_FILE.exists()
 
 
 def test_waste_days_colors_and_day_before(client, upload):
     upload(WASTE_ICS.encode())
-    assert core.settings["waste_enabled"] is True and b"Biotonne" not in core.WASTE_FILE.read_bytes()   # encrypted
+    assert cfg.settings["waste_enabled"] is True and b"Biotonne" not in core.WASTE_FILE.read_bytes()   # encrypted
     days = client.get("/api/waste").get_json()["days"]
     assert len(days) == 8 and days[1]["bins"] == [] and titles(days[2]) == ["Biotonne"]
     assert {b["title"]: b["color"] for b in days[0]["bins"]} == {"Altpapier": "#2f6fde", "Biotonne": "#8b5a2b"}
@@ -55,23 +55,23 @@ def test_waste_days_colors_and_day_before(client, upload):
     assert client.get("/api/config").get_json()["wasteStamp"] != stamp and days[0]["bins"] == []
     assert titles(days[1]) == ["Biotonne"] and titles(days[7]) == ["Biotonne"]
     client.post("/settings/waste", data={"waste_enabled": "1"}, headers=AUTOSAVE)
-    assert core.settings["waste_day_before"] is False and client.get("/api/waste").get_json()["days"][7]["bins"] == []
+    assert cfg.settings["waste_day_before"] is False and client.get("/api/waste").get_json()["days"][7]["bins"] == []
 
     stamp = client.get("/api/config").get_json()["wasteStamp"]
     r = client.post("/settings/waste", data={"waste_enabled": "1", "waste_color_0": "#112233", "waste_color_1": "bad"}, headers=ORIGIN)
     assert r.headers["Location"].endswith("/settings?updated=1") and client.get("/api/config").get_json()["wasteStamp"] != stamp
-    assert core.settings["waste_colors"] == {"Altpapier": "#112233"}
+    assert cfg.settings["waste_colors"] == {"Altpapier": "#112233"}
 
 
 def test_waste_switch_and_remove(client, upload):
     upload(WASTE_ICS.encode())
     r = client.post("/settings/waste", data={}, headers=AUTOSAVE)                       # switch turned off
-    assert r.get_json()["message"] and core.settings["waste_enabled"] is False
+    assert r.get_json()["message"] and cfg.settings["waste_enabled"] is False
     assert client.get("/api/waste").get_json() == {"enabled": False} and client.get("/api/config").get_json()["waste"] is False
     client.post("/settings/waste", data={"waste_enabled": "1"}, headers=AUTOSAVE)
     assert client.get("/api/waste").get_json()["enabled"] is True and client.get("/api/config").get_json()["waste"] is True
     client.post("/settings/waste", data={"remove": "1"}, headers=ORIGIN)
-    assert not core.WASTE_FILE.exists() and core.settings["waste_enabled"] is False and core.settings["waste_colors"] == {}
+    assert not core.WASTE_FILE.exists() and cfg.settings["waste_enabled"] is False and cfg.settings["waste_colors"] == {}
 
 
 def test_background_cached_and_refreshed(client):
@@ -91,14 +91,14 @@ def test_background_follows_the_change_setting(client):
         client.get("/api/background")
         assert display.load_backgrounds()["landscape"]["url"] == "new"            # survives a restart
         display.backgrounds["landscape"].update(url="old", fetched=time.time() - 7200)
-        core.settings["background_every"] = "fixed"
+        cfg.settings["background_every"] = "fixed"
         assert client.get("/api/background").get_json()["url"] == "old"
-        core.settings["background_every"] = "hour"                                # the setting applies to the current photo
+        cfg.settings["background_every"] = "hour"                                # the setting applies to the current photo
         assert client.get("/api/background").get_json()["url"] == "new"
         display.backgrounds["landscape"].update(url="old", fetched=time.time() - 600)
-        core.settings.update(background_every="custom", background_minutes=30)
+        cfg.settings.update(background_every="custom", background_minutes=30)
         assert client.get("/api/background").get_json()["url"] == "old"
-        core.settings["background_minutes"] = 5
+        cfg.settings["background_minutes"] = 5
         assert client.get("/api/background").get_json()["url"] == "new"
 
 
@@ -106,7 +106,7 @@ def test_offline_services(client):
     with mock.patch.object(display, "fetch_json", side_effect=OSError("offline")):
         assert client.get("/api/background").get_json() == {"url": None}
         r = client.post("/settings/display", data={"tasks_enabled": "1", "weather_city": "Nowhere"}, headers=AUTOSAVE)
-    assert core.settings["weather_lat"] is None and r.get_json()["message"] == "Place not found."
+    assert cfg.settings["weather_lat"] is None and r.get_json()["message"] == "Place not found."
 
 
 def test_weather_place_and_current(client):
@@ -114,30 +114,30 @@ def test_weather_place_and_current(client):
     form = {"tasks_enabled": "1", "weather_enabled": "1", "weather_city": "rendsburg", "greeting_enabled": "1", "greeting_name": "Sam"}
     with mock.patch.object(display, "fetch_json", return_value=place):
         client.post("/settings/display", data=form, headers=ORIGIN)
-    assert core.settings["weather_city"] == "Rendsburg" and core.settings["weather_lat"] == 54.3
+    assert cfg.settings["weather_city"] == "Rendsburg" and cfg.settings["weather_lat"] == 54.3
     with mock.patch.object(display, "fetch_json", return_value={"current": {"temperature_2m": 9.6, "weather_code": 61}}):
         w = client.get("/api/weather", headers={"Accept-Language": "de"}).get_json()
     assert w == {"enabled": True, "temperature": 10, "text": "Regen", "icon": "weather-day-rain", "city": "Rendsburg", "hours": [], "days": []}
-    cfg = client.get("/api/config").get_json()
-    assert cfg["version"] == VERSION and cfg["name"] == "Sam" and cfg["greeting"] is True
+    conf = client.get("/api/config").get_json()
+    assert conf["version"] == VERSION and conf["name"] == "Sam" and conf["greeting"] is True
     client.post("/settings/display", data={"tasks_enabled": "1", "weather_city": ""}, headers=ORIGIN)
-    assert core.settings["weather_city"] == ""
+    assert cfg.settings["weather_city"] == ""
 
 
 def test_upcoming_days(client, upload):
-    assert core.settings["upcoming_days"] == 7 and client.get("/api/config").get_json()["upcomingDays"] == 7
+    assert cfg.settings["upcoming_days"] == 7 and client.get("/api/config").get_json()["upcomingDays"] == 7
     assert "Next 7 days" in client.get("/", headers={"Accept-Language": "en"}).data.decode()
     upload(WASTE_ICS.encode())
     for value, stored in (("3", 3), ("14", 14), ("99", 14), ("1", 3)):
         client.post("/settings/display", data={"tasks_enabled": "1", "upcoming_days": value}, headers=ORIGIN)
-        assert core.settings["upcoming_days"] == stored
+        assert cfg.settings["upcoming_days"] == stored
         assert len(client.get("/api/waste").get_json()["days"]) == stored + 1
     assert "Nächste 3 Tage" in client.get("/", headers={"Accept-Language": "de"}).data.decode()
     assert client.post("/settings/display", data={"tasks_enabled": "1", "upcoming_days": "x"}, headers=ORIGIN).status_code == 400
 
 
 def test_weather_forecast(client):
-    core.settings.update(weather_enabled=True, weather_lat=54.3, weather_lon=9.7)
+    cfg.settings.update(weather_enabled=True, weather_lat=54.3, weather_lon=9.7)
     times = [f"2026-11-{d:02d}T{h:02d}:00" for d in range(1, 9) for h in range(24)]
     answer = {
         "current": {"time": "2026-11-01T17:15", "temperature_2m": 9.6, "weather_code": 61},
@@ -165,7 +165,7 @@ def test_pages_are_never_cached(client):
 
 
 def test_kiosk_is_read_only(client):
-    core.settings.update(greeting_name="Private Name", public_areas=["homepage"])
+    cfg.settings.update(greeting_name="Private Name", public_areas=["homepage"])
     page = client.get("/kiosk").data
     assert b"Private Name" in page and b'id="gear"' not in page and b'id="panel"' not in page
     assert b'id="tasks"' in page and b'id="task-form"' not in page and b"box.disabled = true" in page
