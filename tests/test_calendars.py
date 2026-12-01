@@ -7,7 +7,7 @@ import pytest
 from conftest import DATA, ORIGIN, PUBLIC, use_calendar
 from icalendar import Calendar
 
-from daytree import calendars, core, sync, settings as cfg
+from daytree import calendars, core, sync, settings as cfg, status
 
 TODAY = date.today()
 BERLIN = ["BEGIN:VTIMEZONE", "TZID:Europe/Berlin", "BEGIN:STANDARD", "DTSTART:19701025T030000", "TZOFFSETFROM:+0200",
@@ -74,7 +74,7 @@ def test_sync_one_after_the_other(two, monkeypatch):
     core.calendar_file("gone").write_bytes(b"old")                           # a calendar no longer selected
     sync.run_sync()
     assert calls == ["fam123", "work9"]
-    assert sync.state["ok"] is False and sync.state["message"] == "Work: Calendar not found"
+    assert status.state["ok"] is False and status.state["message"] == "Work: Calendar not found"
     assert titles(calendars.occurrences(TODAY, TODAY + timedelta(days=3))) == ["New", "Standup"]   # Work keeps its last data
     assert b"X-WR-CALNAME:Family" in calendars.load("fam123")["ics"].encode()
     assert not core.calendar_file("gone").exists()

@@ -5,7 +5,7 @@ import json
 import pytest
 from conftest import ORIGIN
 
-from daytree import backup, calendars, core, i18n, settings as cfg
+from daytree import backup, calendars, core, i18n, settings as cfg, status
 
 PASSWORD = "backup password"
 WASTE = ("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//t//EN\r\nBEGIN:VEVENT\r\nUID:1\r\nDTSTAMP:20260101T000000Z\r\n"
@@ -129,11 +129,11 @@ def test_restore_removes_calendars_missing_from_the_backup(client, state):
     raw = download(client).data
     cfg.settings["calendars"].append(calendars.new("file", "Gone", "gone1"))
     calendars.save("gone1", "BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n")
-    sync.state.setdefault("sources", {})["gone1"] = {"ok": True}
+    status.state.setdefault("sources", {})["gone1"] = {"ok": True}
     assert core.calendar_file("gone1").exists()
     upload(client, raw)
     assert not core.calendar_file("gone1").exists()
-    assert "gone1" not in sync.state.get("sources", {})
+    assert "gone1" not in status.state.get("sources", {})
 
 
 def test_restored_calendar_fields_of_the_wrong_type_fall_back():

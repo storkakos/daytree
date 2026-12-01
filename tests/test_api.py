@@ -96,3 +96,14 @@ def test_sync_already_running(client, monkeypatch):
     with sync.lock:
         r = client.post("/api/sync", headers=headers)
     assert r.status_code == 409 and r.get_json()["started"] is False
+
+
+def test_status_has_its_fields_but_not_the_alert_flag(client):
+    from daytree import status
+    status.state["alerted"] = True
+    try:
+        body = client.get("/api/status").get_json()
+    finally:
+        status.state.pop("alerted", None)
+    assert {"last_run", "last_success", "ok", "message", "events", "running", "tunnel"} <= set(body)
+    assert "alerted" not in body

@@ -19,7 +19,7 @@ from daytree.core import BACKGROUND_FILE, WASTE_FILE, read_encrypted
 from daytree.settings import DEFAULTS, LANGUAGES, SECRET_KEYS, effective_timezone, needs_setup, settings
 from daytree.i18n import _, hours, language
 from daytree.calendars import as_json, local_time, occurrences
-from daytree.sync import state as sync_state
+from daytree import status
 
 bp = Blueprint("display", __name__)
 
@@ -141,6 +141,7 @@ def freshness():
     than two sync intervals. Empty while everything is fresh."""
     if needs_setup():
         return ""
+    sync_state = status.summary()
     last = sync_state["last_success"]
     if last is None:
         return _("Calendar not updated yet") if sync_state["ok"] is False else ""

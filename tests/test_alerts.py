@@ -6,7 +6,7 @@ from unittest import mock
 import pytest
 from conftest import ORIGIN
 
-from daytree import calendars, core, display, notify, sync, settings as cfg
+from daytree import calendars, core, display, notify, sync, settings as cfg, status
 
 NTFY = "https://ntfy.example.com/daytree-secret-topic"
 
@@ -14,15 +14,15 @@ NTFY = "https://ntfy.example.com/daytree-secret-topic"
 @pytest.fixture(autouse=True)
 def configured(monkeypatch):
     cfg.settings.update(calendars=[calendars.new("timetree", "Family", "fam123")], interval_minutes=180, language="en")
-    saved = dict(sync.state)
+    saved = dict(status.state)
     yield
-    sync.state.clear()
-    sync.state.update(saved)
+    status.state.clear()
+    status.state.update(saved)
 
 
 def synced(minutes_ago, ok=True):
     when = datetime.now(timezone.utc) - timedelta(minutes=minutes_ago)
-    sync.state.update(ok=ok, last_success=when.isoformat(timespec="seconds"))
+    status.state.update(ok=ok, last_success=when.isoformat(timespec="seconds"))
 
 
 @pytest.mark.parametrize("minutes, ok, note", [
@@ -37,9 +37,9 @@ def test_freshness(client, minutes, ok, note):
 
 
 def test_freshness_before_the_first_success(client):
-    sync.state.update(ok=None, last_success=None)
+    status.state.update(ok=None, last_success=None)
     assert client.get("/api/events").get_json()["stale"] == ""
-    sync.state["ok"] = False
+    status.state["ok"] = False
     assert client.get("/api/events", headers={"Accept-Language": "en"}).get_json()["stale"] == "Calendar not updated yet"
     cfg.settings["calendars"] = []                            # not set up: the setup popup explains enough
     assert client.get("/api/events").get_json()["stale"] == ""
@@ -62,13 +62,13 @@ def sent(monkeypatch):
     calls = Sent()
     monkeypatch.setattr(notify.urllib.request, "urlopen", calls)
     cfg.settings.update(notify_url=NTFY, notify_format="ntfy")
-    sync.state["alerted"] = False
+    status.state["alerted"] = False
     return calls
 
 
 def run(ok):
-    sync.state["ok"] = ok
-    notify.after_sync(sync.state)
+    status.state["ok"] = ok
+    notify.after_sync(status.state)
 
 
 def test_one_message_per_failure_and_one_on_recovery(sent):
@@ -86,10 +86,10 @@ def test_one_message_per_failure_and_one_on_recovery(sent):
 def test_failed_delivery_is_tried_again(sent, monkeypatch):
     monkeypatch.setattr(notify.urllib.request, "urlopen", mock.MagicMock(side_effect=OSError("offline")))
     run(False)
-    assert sync.state["alerted"] is False
+    assert status.state["alerted"] is False
     monkeypatch.setattr(notify.urllib.request, "urlopen", sent)
     run(False)
-    assert len(sent) == 1 and sync.state["alerted"] is True
+    assert len(sent) == 1 and status.state["alerted"] is True
 
 
 def test_json_webhook_and_language(sent):
@@ -105,11 +105,11 @@ def test_nothing_without_address_or_setup(sent):
     run(False)
     cfg.settings.update(notify_url=NTFY, calendars=[])
     run(False)
-    assert sent == [] and sync.state["alerted"] is False
+    assert sent == [] and status.state["alerted"] is False
 
 
 def test_the_error_itself_is_not_sent(sent):
-    sync.state["message"] = "Login failed for a@b.de"
+    status.state["message"] = "Login failed for a@b.de"
     run(False)
     assert b"a@b.de" not in sent[0].data
 
@@ -138,4 +138,4 @@ def test_run_sync_notifies(sent, monkeypatch, tmp_path):
     monkeypatch.setattr(sync.subprocess, "run", mock.MagicMock(return_value=mock.MagicMock(returncode=1, stderr="boom", stdout="")))
     cfg.settings.update(email="a@b.de", password="x")
     sync.run_sync()
-    assert sync.state["ok"] is False and len(sent) == 1
+    assert status.state["ok"] is False and len(sent) == 1

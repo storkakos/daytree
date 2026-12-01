@@ -123,6 +123,6 @@ def restore(content):
         if calendar["id"] in content["calendars"]:
             data = content["calendars"][calendar["id"]]
             calendars.save(calendar["id"], data["ics"], data["colors"])
-    from daytree.sync import _save_state
-    _save_state()
+    from daytree import status
+    status.save()
     apply_timezone()

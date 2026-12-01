@@ -9,7 +9,7 @@ from pathlib import Path
 from flask import Flask, request
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from daytree import admin, api, auth, calendars, display, sync, tunnel
+from daytree import admin, api, auth, calendars, display, status, sync, tunnel
 from daytree import settings as setting_rules
 from daytree.settings import settings
 from daytree.i18n import _, language
@@ -55,6 +55,6 @@ def log_ics_fetch(response):
 def start():
     """Load the last sync state and start the scheduler and the tunnel supervisor."""
     calendars.migrate_legacy()
-    sync.load_state()
+    status.load()
     threading.Thread(target=sync.scheduler, daemon=True).start()
     threading.Thread(target=tunnel.supervisor, daemon=True).start()
