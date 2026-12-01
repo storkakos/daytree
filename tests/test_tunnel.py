@@ -6,7 +6,7 @@ import time
 import pytest
 from conftest import ORIGIN, TOKEN_SEEN
 
-from daytree import core, tunnel
+from daytree import core, tunnel, settings as cfg
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="the fake cloudflared is a shell script")
 
@@ -27,15 +27,15 @@ def supervisor():
 
 def test_token_checks(client):
     r = client.post("/settings/tunnel", data={"tunnel_token": "not a token", "public_areas": "ics"}, headers=ORIGIN, follow_redirects=True)
-    assert b"not recognized" in r.data and core.settings["tunnel_token"] == ""
+    assert b"not recognized" in r.data and cfg.settings["tunnel_token"] == ""
     r = client.post("/settings/tunnel", data={"tunnel_enabled": "1", "public_areas": "ics"}, headers=ORIGIN, follow_redirects=True)
-    assert b"token first" in r.data and core.settings["tunnel_enabled"] is False
+    assert b"token first" in r.data and cfg.settings["tunnel_enabled"] is False
 
 
 def test_start_and_stop(client):
     command = f"docker run cloudflare/cloudflared:latest tunnel --no-autoupdate run --token {TOKEN}"
     client.post("/settings/tunnel", data={"tunnel_token": command, "tunnel_enabled": "1", "public_areas": "ics"}, headers=ORIGIN)
-    assert core.settings["tunnel_token"] == TOKEN and core.settings["tunnel_enabled"] is True
+    assert cfg.settings["tunnel_token"] == TOKEN and cfg.settings["tunnel_enabled"] is True
     assert wait(lambda: tunnel.status["status"] == "connected"), tunnel.status
     assert wait(lambda: TOKEN_SEEN.exists() and TOKEN_SEEN.read_text().strip())
     assert TOKEN_SEEN.read_text().strip() == TOKEN, "token must arrive via the TUNNEL_TOKEN environment variable"
@@ -46,6 +46,6 @@ def test_start_and_stop(client):
     proc = tunnel.status["proc"]
     client.post("/settings/tunnel", data={"public_areas": "ics"}, headers=ORIGIN)              # checkbox off -> stop
     assert wait(lambda: proc.poll() is not None and tunnel.status["status"] == "off"), tunnel.status
-    assert core.settings["tunnel_token"] == TOKEN                                             # token stays stored
+    assert cfg.settings["tunnel_token"] == TOKEN                                             # token stays stored
     client.post("/settings/tunnel", data={"clear_token": "1", "public_areas": "ics"}, headers=ORIGIN)
-    assert core.settings["tunnel_token"] == ""
+    assert cfg.settings["tunnel_token"] == ""

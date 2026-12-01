@@ -5,7 +5,7 @@ The tables are the reference for what is public. Change them only together with 
 import pytest
 from conftest import ORIGIN, PUBLIC, use_calendar
 
-from daytree import auth, core
+from daytree import auth, core, settings as cfg
 from daytree.web import app
 
 GOOD, BAD = "good-token", "bad-token"
@@ -76,7 +76,7 @@ def stubbed(monkeypatch):
     for endpoint in list(app.view_functions):
         if endpoint not in REAL:
             monkeypatch.setitem(app.view_functions, endpoint, lambda **_: ("", 204))
-    core.settings.update(token=GOOD, lock_hash=LOCK_HASH)
+    cfg.settings.update(token=GOOD, lock_hash=LOCK_HASH)
     use_calendar("BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n", token=GOOD)
     return app.test_client()
 
@@ -93,7 +93,7 @@ def cases():
 
 @pytest.mark.parametrize("method, path, side, areas, expected", list(cases()))
 def test_access(stubbed, monkeypatch, method, path, side, areas, expected):
-    core.settings["public_areas"] = areas
+    cfg.settings["public_areas"] = areas
     monkeypatch.setattr(auth, "SETTINGS_LOCK", side == "internal, padlock closed")
     extra = SIDES[side]
     headers = {**ORIGIN, **extra.get("headers", {})}
@@ -156,7 +156,7 @@ def test_api_tokens(stubbed, method, path, credential, expected):
 
 
 def add_tokens():
-    core.settings["api_tokens"] = [
+    cfg.settings["api_tokens"] = [
         {"id": "r", "name": "read", "hash": auth.token_hash(READ), "write": False, "created": "", "last_used": None},
         {"id": "w", "name": "write", "hash": auth.token_hash(WRITE), "write": True, "created": "", "last_used": None},
     ]
@@ -192,14 +192,14 @@ PUBLIC_TOKEN_CASES = ((["ics", "homepage"], WRITE), (["api"], READ), (["api"], W
 ])
 def test_api_tokens_through_the_tunnel(stubbed, method, path, areas, credential, expected):
     add_tokens()
-    core.settings["public_areas"] = areas
+    cfg.settings["public_areas"] = areas
     r = stubbed.open(path, method=method, headers={"Authorization": f"Bearer {credential}"}, environ_overrides=PUBLIC)
     assert r.status_code == expected
 
 
 @pytest.mark.parametrize("areas, expected", [([], 404), (["ics", "api"], 404), (["homepage"], 200)])
 def test_static_files_belong_to_the_homepage(stubbed, areas, expected):
-    core.settings["public_areas"] = areas
+    cfg.settings["public_areas"] = areas
     assert stubbed.get("/static/favicon.png", environ_overrides=PUBLIC).status_code == expected
 
 
@@ -219,7 +219,7 @@ def test_every_route_is_in_the_tables():
 
 @pytest.mark.parametrize("areas", AREAS)
 def test_internal_side_ignores_the_areas(stubbed, areas):
-    core.settings["public_areas"] = areas
+    cfg.settings["public_areas"] = areas
     assert stubbed.get("/settings").status_code == OK and stubbed.get(f"/ics?token={GOOD}").status_code == 200
 
 
@@ -237,11 +237,11 @@ def test_csrf(stubbed, method, path, headers, expected):
 
 def test_the_old_feed_address_keeps_working(client):
     """Calendars that subscribed to /calendar.ics are sent on to /ics with their token."""
-    r = client.get(f"/calendar.ics?token={core.settings['token']}", environ_overrides=PUBLIC)
+    r = client.get(f"/calendar.ics?token={cfg.settings['token']}", environ_overrides=PUBLIC)
     assert r.status_code == 404                                                  # nothing shared, nothing there
-    core.settings["public_areas"] = ["ics"]
-    r = client.get(f"/calendar.ics?token={core.settings['token']}", environ_overrides=PUBLIC)
-    assert r.status_code == 301 and r.headers["Location"] == f"/ics?token={core.settings['token']}"
+    cfg.settings["public_areas"] = ["ics"]
+    r = client.get(f"/calendar.ics?token={cfg.settings['token']}", environ_overrides=PUBLIC)
+    assert r.status_code == 301 and r.headers["Location"] == f"/ics?token={cfg.settings['token']}"
 
 
 def test_the_port_does_not_make_a_request_public(stubbed):
@@ -252,14 +252,14 @@ def test_the_port_does_not_make_a_request_public(stubbed):
 
 
 def test_public_homepage_reveals_nothing(client):
-    core.settings.update(public_areas=["homepage"], greeting_name="Private Name")
+    cfg.settings.update(public_areas=["homepage"], greeting_name="Private Name")
     page = client.get("/", environ_overrides=PUBLIC).data
-    assert core.settings["token"].encode() not in page and b"/settings" not in page and b"Sync now" not in page
+    assert cfg.settings["token"].encode() not in page and b"/settings" not in page and b"Sync now" not in page
     assert b"/api/tasks" not in page and b'id="gear"' not in page and b'id="tasks"' not in page and b"Private Name" not in page
     assert client.get("/api/config", environ_overrides=PUBLIC).get_json()["name"] == ""
-    core.settings["sources"] = []
+    cfg.settings["sources"] = []
     assert b'id="setup"' not in client.get("/", environ_overrides=PUBLIC).data       # the setup is never shown publicly
-    assert core.settings["token"].encode() in client.get("/settings").data            # the internal view shows the URL
+    assert cfg.settings["token"].encode() in client.get("/settings").data            # the internal view shows the URL
 
 
 def test_areas_and_hostname_validated(client):
@@ -267,15 +267,15 @@ def test_areas_and_hostname_validated(client):
         assert client.post("/settings/tunnel", data={"public_areas": areas, **extra}, headers=ORIGIN).status_code == 302
 
     save(["api", "bogus", "ics"])
-    assert core.settings["public_areas"] == ["ics", "api"]
+    assert cfg.settings["public_areas"] == ["ics", "api"]
     page = client.get("/settings").data.decode()
     assert 'value="ics" checked' in page and 'value="api" checked' in page and 'value="homepage" >' in page
     save([])
-    assert core.settings["public_areas"] == []
+    assert cfg.settings["public_areas"] == []
     save(["ics"], public_hostname="calendar.example.com")
-    assert f"https://calendar.example.com/ics?token={core.settings['token']}".encode() in client.get("/settings").data
+    assert f"https://calendar.example.com/ics?token={cfg.settings['token']}".encode() in client.get("/settings").data
     save(["ics"], public_hostname="evil.com/<x>")
-    assert core.settings["public_hostname"] == "calendar.example.com"
+    assert cfg.settings["public_hostname"] == "calendar.example.com"
 
 
 @pytest.mark.parametrize("mode, areas", [("off", []), ("ics", ["ics"]), ("dashboard", ["ics", "homepage"]), ("bogus", [])])
@@ -283,6 +283,6 @@ def test_old_mode_is_migrated(monkeypatch, tmp_path, mode, areas):
     stored = tmp_path / "settings.enc"
     core.write_encrypted(stored, {"email": "a@b.de", "token": "t", "public_mode": mode})
     monkeypatch.setattr(core, "SETTINGS_FILE", stored)
-    migrated = core.load_settings()
+    migrated = cfg.load()
     assert migrated["public_areas"] == areas and "public_mode" not in migrated
     assert "public_mode" not in core.read_encrypted(stored)                    # written back right away

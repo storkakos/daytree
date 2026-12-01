@@ -1,7 +1,7 @@
 """UI translations. English is the source language: every string is its own key."""
 from flask import request
 
-from daytree.core import LANGUAGES, settings
+from daytree.settings import LANGUAGES, settings
 
 GERMAN = {
     # Homepage

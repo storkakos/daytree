@@ -34,7 +34,7 @@ os.environ["PATH"] = f"{BIN}{os.pathsep}{os.environ['PATH']}"
 LEGACY = {"email": "a@b.de", "password": "PLAINPW-123", "token": "legacytoken-ABC"}
 (DATA / "settings.json").write_text(json.dumps(LEGACY))
 
-from daytree import auth, calendars, core, display, sync  # noqa: E402
+from daytree import auth, calendars, core, display, sync, settings as cfg  # noqa: E402
 from daytree.web import app  # noqa: E402
 
 ORIGIN = {"Origin": "http://localhost"}        # same-site header that passes the CSRF check
@@ -58,12 +58,12 @@ def use_calendar(ics=None, code="fam123", name="Family", colors=None, **options)
 @pytest.fixture(autouse=True)
 def restore_settings():
     """Every test starts from the settings after the migration, and nothing it changes leaks into the next one."""
-    saved = copy.deepcopy(core.settings)
+    saved = copy.deepcopy(cfg.settings)
     yield
-    core.settings.clear()
-    core.settings.update(saved)
-    core.save_settings(core.settings)
-    core.apply_timezone()
+    cfg.settings.clear()
+    cfg.settings.update(saved)
+    cfg.save()
+    cfg.apply_timezone()
     shutil.rmtree(core.CALENDAR_DIR, ignore_errors=True)
     display.backgrounds.clear()
     display.weather.clear()

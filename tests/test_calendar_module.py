@@ -4,12 +4,12 @@ from pathlib import Path
 
 import pytest
 
-from daytree import calendars, core
+from daytree import calendars, core, settings as cfg
 from conftest import use_calendar
 
 
 def _set(*cals):
-    core.settings["sources"] = list(cals)
+    cfg.settings["sources"] = list(cals)
 
 
 def test_new_calendar_has_the_defaults_and_its_own_token():

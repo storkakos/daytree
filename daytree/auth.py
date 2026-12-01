@@ -11,7 +11,7 @@ from urllib.parse import urlparse
 
 from flask import Response, abort, redirect, render_template, request
 
-from daytree.core import needs_setup, save_settings, settings
+from daytree.settings import needs_setup, save as save_settings, settings
 
 
 
@@ -210,5 +210,5 @@ def api_token():
     today = date.today().isoformat()
     if token["last_used"] != today:              # saved at most once a day per token
         token["last_used"] = today
-        save_settings(settings)
+        save_settings()
     return token

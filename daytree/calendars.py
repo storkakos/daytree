@@ -22,8 +22,13 @@ URL_MINUTES = 360               # how often a Subscribed calendar is fetched unl
 
 
 def _core():
-    from daytree import core        # late: core calls this module while it loads the settings
+    from daytree import core
     return core
+
+
+def _settings():
+    from daytree import settings    # late: the settings module calls this module while it loads
+    return settings
 
 
 def new(kind, name, calendar_id=None, **extra):
@@ -38,7 +43,7 @@ def new(kind, name, calendar_id=None, **extra):
 
 # ---------------------------------------------------------------- questions
 def all_calendars():
-    return _core().settings["sources"]
+    return _settings().settings["sources"]
 
 
 def find(calendar_id):
@@ -76,8 +81,7 @@ def combined_feed():
 
 # ---------------------------------------------------------------- commands
 def _save():
-    core = _core()
-    core.save_settings(core.settings)
+    _settings().save()
 
 
 def _dropped():
@@ -94,7 +98,7 @@ def choose_timetree(offer, codes):
     for entry in offer:
         if entry["code"] in codes:
             chosen.append(current.get(entry["code"]) or new("timetree", entry["name"], entry["code"]))
-    _core().settings["sources"] = chosen + added()
+    _settings().settings["sources"] = chosen + added()
     _save()
     _dropped()
 
@@ -108,7 +112,7 @@ def add_uploaded(name, raw):
     except ValueError:
         _dropped()                  # a half-stored calendar does not stay
         raise
-    _core().settings["sources"].append(calendar)
+    _settings().settings["sources"].append(calendar)
     _save()
     return calendar
 
@@ -120,13 +124,13 @@ def add_subscribed(name, url, minutes=None):
     parts = urllib.parse.urlsplit(url)
     if parts.scheme.lower() not in ("https", "http", "webcal") or not parts.hostname or len(url) > 2000:
         raise ValueError("Enter an address that starts with https://, http:// or webcal://.")
-    calendar = new("url", name or parts.hostname, url=url, interval_minutes=_core().clamp(minutes or URL_MINUTES))
+    calendar = new("url", name or parts.hostname, url=url, interval_minutes=_settings().clamp(minutes or URL_MINUTES))
     try:
         found = sync.fetch_url(calendar)
     except ValueError:
         _dropped()
         raise
-    _core().settings["sources"].append(calendar)
+    _settings().settings["sources"].append(calendar)
     _save()
     sync.record_fetch(calendar["id"], format=found)
     return calendar
@@ -137,7 +141,7 @@ def update_options(changes):
     "tag"}}, every key optional. An empty name and a color that is no #rrggbb are ignored, and the picker's default
     color does not replace "no color". interval counts for Subscribed calendars only. Raises ValueError for an
     interval that is not a number, before anything changes."""
-    clamp = _core().clamp
+    clamp = _settings().clamp
     minutes = {}
     for calendar_id, values in changes.items():
         calendar = find(calendar_id)
@@ -169,16 +173,16 @@ def renew_tokens():
 
 def remove(calendar_id):
     """Removes a Calendar with its stored events and sync status."""
-    _core().settings["sources"] = [c for c in all_calendars() if c["id"] != calendar_id]
+    _settings().settings["sources"] = [c for c in all_calendars() if c["id"] != calendar_id]
     _save()
     _dropped()
 
 
 def replace_all(new_calendars):
     """Replaces every Calendar (a restore). The new ones are checked like stored ones; the dropped lose their data."""
-    core = _core()
-    core.settings["sources"] = new_calendars
-    normalize(core.settings)
+    cfg = _settings()
+    cfg.settings["sources"] = new_calendars
+    normalize(cfg.settings)
     _save()
     _dropped()
 
@@ -187,7 +191,7 @@ def replace_all(new_calendars):
 def normalize(s):
     """The Calendar part of normalizing stored settings s, in place: legacy formats brought up to date, Calendars with
     a broken identity dropped, wrong-typed fields back to their default. Returns whether anything changed."""
-    clamp = _core().clamp
+    clamp = _settings().clamp
     dirty = False
     tags = s.pop("calendar_tags", False)   # up to 0.32: one switch for every Calendar's name tag
     code, name = s.pop("calendar_code", ""), s.pop("calendar_name", "")

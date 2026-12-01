@@ -4,7 +4,7 @@ import re
 import pytest
 from conftest import ORIGIN, PUBLIC
 
-from daytree import auth, core
+from daytree import auth, core, settings as cfg
 
 
 def create(client, name="Home Assistant", access="read"):
@@ -19,9 +19,9 @@ def bearer(value):
 
 def test_shown_once_and_stored_as_hash(client):
     value = create(client)
-    stored = core.settings["api_tokens"][-1]
+    stored = cfg.settings["api_tokens"][-1]
     assert stored["name"] == "Home Assistant" and stored["write"] is False and stored["last_used"] is None
-    assert stored["hash"] == auth.token_hash(value) and value not in str(core.settings["api_tokens"])
+    assert stored["hash"] == auth.token_hash(value) and value not in str(cfg.settings["api_tokens"])
     assert value.encode() not in core.SETTINGS_FILE.read_bytes()
     page = client.get("/settings", headers={"Accept-Language": "en"}).data
     assert value.encode() not in page and stored["hash"].encode() not in page
@@ -30,17 +30,17 @@ def test_shown_once_and_stored_as_hash(client):
 
 def test_name_required_and_limit(client):
     r = client.post("/settings/tokens", data={"name": " "}, headers=ORIGIN, follow_redirects=True)
-    assert b"Enter a name" in r.data and core.settings["api_tokens"] == []
-    core.settings["api_tokens"] = [{"id": str(i), "name": "x", "hash": "h", "write": False, "created": "", "last_used": None}
+    assert b"Enter a name" in r.data and cfg.settings["api_tokens"] == []
+    cfg.settings["api_tokens"] = [{"id": str(i), "name": "x", "hash": "h", "write": False, "created": "", "last_used": None}
                                    for i in range(20)]
     r = client.post("/settings/tokens", data={"name": "one more"}, headers=ORIGIN, follow_redirects=True)
-    assert b"Too many tokens" in r.data and len(core.settings["api_tokens"]) == 20
+    assert b"Too many tokens" in r.data and len(cfg.settings["api_tokens"]) == 20
 
 
 def test_read_token(client):
     value = create(client)
     assert client.get("/api/tasks", headers=bearer(value)).status_code == 200
-    assert core.settings["api_tokens"][-1]["last_used"] is not None
+    assert cfg.settings["api_tokens"][-1]["last_used"] is not None
     assert client.post("/api/tasks", json={"title": "x"}, headers=bearer(value)).status_code == 403
 
 
@@ -73,7 +73,7 @@ def test_never_from_the_url(client):
 
 def test_revoke(client):
     keep, drop = create(client, "Keep"), create(client, "Drop")
-    drop_id = next(t["id"] for t in core.settings["api_tokens"] if t["name"] == "Drop")
+    drop_id = next(t["id"] for t in cfg.settings["api_tokens"] if t["name"] == "Drop")
     r = client.post("/settings/tokens/revoke", data={"id": drop_id}, headers=ORIGIN, follow_redirects=True)
     assert b"Token revoked." in r.data
     assert client.get("/api/tasks", headers=bearer(drop)).status_code == 401
@@ -83,16 +83,16 @@ def test_revoke(client):
 
 def test_tokens_open_nothing_from_outside(client):
     value = create(client, "Script", "write")
-    core.settings["public_areas"] = ["ics", "homepage"]
+    cfg.settings["public_areas"] = ["ics", "homepage"]
     assert client.get("/api/tasks", headers=bearer(value), environ_overrides=PUBLIC).status_code == 404
     assert client.post("/api/tasks", json={"title": "x"}, headers=bearer(value), environ_overrides=PUBLIC).status_code == 404
-    core.settings["public_areas"] = []
+    cfg.settings["public_areas"] = []
     assert client.get("/api/events", headers=bearer(value), environ_overrides=PUBLIC).status_code == 404
 
 
 def test_api_area_opens_the_api_through_the_tunnel(client):
     value = create(client, "Phone", "write")
-    core.settings["public_areas"] = ["api"]
+    cfg.settings["public_areas"] = ["api"]
     r = client.post("/api/tasks", json={"title": "From outside"}, headers=bearer(value), environ_overrides=PUBLIC)
     assert r.status_code == 201
     tasks = client.get("/api/tasks", headers=bearer(value), environ_overrides=PUBLIC).get_json()["tasks"]

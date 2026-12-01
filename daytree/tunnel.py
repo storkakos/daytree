@@ -5,7 +5,7 @@ import subprocess
 import threading
 import time
 
-from daytree.core import settings
+from daytree.settings import settings
 
 status = {"proc": None, "status": "off", "error": ""}
 restart = threading.Event()

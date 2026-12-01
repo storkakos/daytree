@@ -7,7 +7,7 @@ import sys
 import pytest
 from conftest import DATA, LEGACY, ORIGIN, ROOT, SECRETS
 
-from daytree import core
+from daytree import core, settings as cfg
 
 posix_only = pytest.mark.skipif(os.name == "nt", reason="file modes need Linux")
 
@@ -17,7 +17,7 @@ def test_legacy_settings_migrated_and_encrypted():
     enc = core.SETTINGS_FILE.read_bytes()
     for secret in LEGACY.values():
         assert secret.encode() not in enc, secret
-    assert core.settings["password"] == LEGACY["password"] and core.settings["token"] == LEGACY["token"]
+    assert cfg.settings["password"] == LEGACY["password"] and cfg.settings["token"] == LEGACY["token"]
     assert not any(p.name == "secret.key" for p in DATA.iterdir()), "key must not live in the data dir"
 
 
@@ -29,7 +29,7 @@ def test_key_and_settings_files_are_private():
 
 def test_wrong_key_aborts_and_leaves_data_alone():
     enc = core.SETTINGS_FILE.read_bytes()
-    res = subprocess.run([sys.executable, "-c", f"import sys; sys.path.insert(0, {str(ROOT)!r}); import daytree.core"],
+    res = subprocess.run([sys.executable, "-c", f"import sys; sys.path.insert(0, {str(ROOT)!r}); import daytree.settings"],
                          capture_output=True, text=True, timeout=60,
                          env={**os.environ, "SECRET_KEY_FILE": str(SECRETS / "other.key")})
     assert res.returncode != 0 and "cannot be decrypted" in (res.stderr + res.stdout), res.stderr[-300:]

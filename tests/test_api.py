@@ -5,7 +5,7 @@ from datetime import date, timedelta
 import pytest
 from conftest import ORIGIN, use_calendar
 
-from daytree import core, sync
+from daytree import settings as cfg, sync
 
 TODAY = date.today()
 
@@ -26,7 +26,7 @@ def calendar():
 
 def test_calendars(client, calendar):
     assert client.get("/api/calendars").get_json() == {"calendars": [{"id": "fam123", "name": "Family", "color": None}]}
-    core.settings["sources"] = []
+    cfg.settings["sources"] = []
     assert client.get("/api/calendars").get_json() == {"calendars": []}
 
 

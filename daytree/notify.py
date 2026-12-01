@@ -2,7 +2,7 @@
 import json
 import urllib.request
 
-from daytree.core import LANGUAGES, needs_setup, settings
+from daytree.settings import LANGUAGES, needs_setup, settings
 from daytree.i18n import translate
 
 FORMATS = ("ntfy", "json")

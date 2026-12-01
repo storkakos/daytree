@@ -7,7 +7,8 @@ from flask import Blueprint, Response, abort, jsonify, redirect, request
 
 from daytree import calendars, sync, tunnel
 from daytree.auth import token_ok
-from daytree.core import TASKS_FILE, read_encrypted, settings, write_encrypted
+from daytree.core import TASKS_FILE, read_encrypted, write_encrypted
+from daytree.settings import settings
 
 bp = Blueprint("api", __name__)
 

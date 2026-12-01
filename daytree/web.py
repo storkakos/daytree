@@ -10,7 +10,8 @@ from flask import Flask, request
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from daytree import admin, api, auth, calendars, display, sync, tunnel
-from daytree.core import settings
+from daytree import settings as setting_rules
+from daytree.settings import settings
 from daytree.i18n import _, language
 
 ROOT = Path(__file__).resolve().parent.parent      # templates/ and static/ live next to the package
@@ -28,7 +29,7 @@ app.before_request(auth.guard)
 @app.context_processor
 def _inject():
     # "light" or "dark" fixes the look; an empty class follows the device
-    theme = settings["appearance"] if settings["appearance"] in ("light", "dark") else ""
+    theme = setting_rules.theme()
     # Tells browsers with their own dark mode which schemes the page has, so they do not recolor it
     scheme = f"only {theme}" if theme else "light dark"
     return {"public": auth.is_public(), "_": _, "lang": language(), "theme": theme, "color_scheme": scheme}

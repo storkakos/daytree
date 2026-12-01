@@ -8,11 +8,14 @@ from flask import Blueprint, Response, abort, flash, jsonify, redirect, render_t
 from icalendar import Calendar
 
 from daytree import VERSION, auth, calendars, backup, display, notify, sync, tunnel
-from daytree.core import (CHOICES, DEFAULT_TZ, LANGUAGES, MAX_MINUTES, MIN_MINUTES, PUBLIC_AREAS, STEP_MINUTES, WASTE_FILE,
-                          RANGES, apply_timezone, clamp, save_settings, settings, write_encrypted)
+from daytree import settings as setting_rules
+from daytree.core import WASTE_FILE, write_encrypted
+from daytree.settings import DEFAULT_TZ, LANGUAGES, PUBLIC_AREAS, SettingError, clamp, settings
+from daytree.settings import save as save_settings
 from daytree.i18n import _, hours
 
 bp = Blueprint("admin", __name__)
+_interval = setting_rules.RULES["interval_minutes"]
 
 MIN_PASSWORD = 8
 MAX_TOKENS = 20
@@ -47,7 +50,7 @@ def _render_settings(**extra):
     return render_template(
         "settings.html", s=display.view(), state=sync.state, running=sync.lock.locked(),
         next_run=datetime.fromtimestamp(sync.next_due).strftime("%H:%M") if sync.next_due else None,
-        intervals=[(m, hours(m)) for m in range(MIN_MINUTES, MAX_MINUTES + 1, STEP_MINUTES)],
+        intervals=[(m, hours(m)) for m in range(_interval.low, _interval.high + 1, _interval.step)],
         timezones=sorted(z for z in available_timezones() if z.startswith(TIMEZONE_REGIONS)),
         default_timezone=DEFAULT_TZ or "UTC", fonts=display.FONTS, version=VERSION,
         waste=[(title, display.waste_color(title)) for title in display.waste_types()],
@@ -83,7 +86,7 @@ def settings_login():
         # calendars TimeTree no longer offers drop out; if none is left, the first one is preselected
         codes = {s["id"] for s in calendars.timetree()} & {c["code"] for c in cals}
         calendars.choose_timetree(cals, codes or {c["code"] for c in cals[:1]})
-    save_settings(settings)
+    save_settings()
     flash(_("Signed in. {count} calendars found.").format(count=len(cals)), "ok")
     return _back()
 
@@ -108,7 +111,7 @@ def settings_save():
         settings["token"] = secrets.token_urlsafe(24)
         calendars.renew_tokens()
         flash(_("New token generated. Update the ICS URL in your calendar apps."), "ok")
-    save_settings(settings)
+    save_settings()
     sync.reset_timer()
     flash(_("Settings saved."), "ok")
     if request.form.get("sync_now"):
@@ -175,58 +178,31 @@ def settings_sources():
     return redirect(url_for("admin.settings_page"))
 
 
-def _number(name):
-    low, high = RANGES[name]
+def _form_number(name):
     try:
-        return max(low, min(high, int(request.form.get(name, settings[name]))))
+        return int(request.form.get(name, settings[name]))
     except ValueError:
         abort(400)
-
-
-def _choice(name):
-    value = request.form.get(name, settings[name])
-    if value not in CHOICES[name]:
-        abort(400)
-    return value
 
 
 @bp.post("/settings/display")
 def settings_display():
     """Homepage appearance: language, time and date, greeting, weather, background and font."""
-    zone = request.form.get("timezone", settings["timezone"])
-    color = request.form.get("background_color", settings["background_color"])
-    if (zone and zone not in available_timezones()) or not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
-        abort(400)
-    new = {
-        "timezone": zone, "background_color": color,
-        "language": _choice("language"),
-        "appearance": _choice("appearance"),
-        "time_format": _choice("time_format"),
-        "date_style": _choice("date_style"),
-        "clock_style": _choice("clock_style"),
-        "weather_unit": _choice("weather_unit"),
-        "weather_forecast": _choice("weather_forecast"),
-        "background_type": _choice("background_type"),
-        "background_every": _choice("background_every"),
-        "background_minutes": _number("background_minutes"),
-        "font_family": _choice("font_family"),
-        "clock_size": _number("clock_size"),
-        "background_blur": _number("background_blur"),
-        "background_brightness": _number("background_brightness"),
-        "font_size": _number("font_size"),
-        "font_weight": _number("font_weight"),
-        "upcoming_days": _number("upcoming_days"),
-        "tasks_enabled": bool(request.form.get("tasks_enabled")),
-        "show_seconds": bool(request.form.get("show_seconds")),
-        "greeting_enabled": bool(request.form.get("greeting_enabled")),
-        "weather_enabled": bool(request.form.get("weather_enabled")),
-        "greeting_name": request.form.get("greeting_name", settings["greeting_name"]).strip()[:40],
-    }
+    form = request.form
+    new = {name: form.get(name, settings[name]) for name in (
+        "timezone", "background_color", "language", "appearance", "time_format", "date_style", "clock_style",
+        "weather_unit", "weather_forecast", "background_type", "background_every", "font_family")}
+    new.update({name: _form_number(name) for name in (
+        "background_minutes", "clock_size", "background_blur", "background_brightness", "font_size", "font_weight",
+        "upcoming_days")})
+    new.update({name: bool(form.get(name)) for name in (
+        "tasks_enabled", "show_seconds", "greeting_enabled", "weather_enabled")})
+    new["greeting_name"] = form.get("greeting_name", settings["greeting_name"]).strip()
     message = _("Settings saved.")
     city = request.form.get("weather_city", settings["weather_city"]).strip()[:80]
+    clear_weather = city != settings["weather_city"] or settings["weather_unit"] != new["weather_unit"]
     if city != settings["weather_city"]:
         new.update(weather_city=city, weather_lat=None, weather_lon=None)
-        display.weather.clear()
         if city:
             try:
                 place = display.geocode(city)
@@ -236,11 +212,12 @@ def settings_display():
                 new.update(weather_lat=place[0], weather_lon=place[1], weather_city=place[2])
             else:
                 message = _("Place not found.")
-    if settings["weather_unit"] != new["weather_unit"]:
+    try:
+        setting_rules.change(**new)
+    except SettingError:
+        abort(400)
+    if clear_weather:
         display.weather.clear()
-    settings.update(new)
-    save_settings(settings)
-    apply_timezone()
     if request.headers.get("X-Autosave"):
         return jsonify(message=message, weather_city=settings["weather_city"])
     flash(message, "ok")
@@ -279,7 +256,7 @@ def settings_waste():
     settings["waste_enabled"] = enabled
     if not request.form.get("remove"):
         settings["waste_day_before"] = bool(request.form.get("waste_day_before"))
-    save_settings(settings)
+    save_settings()
     if request.headers.get("X-Autosave"):
         return jsonify(message=_("Settings saved."))
     flash(_("Settings saved."), "ok")
@@ -313,7 +290,7 @@ def settings_tunnel():
         flash(_("Enter the tunnel token first to enable the tunnel."), "err")
         want = False
     settings["tunnel_enabled"] = want
-    save_settings(settings)
+    save_settings()
     tunnel.restart.set()
     flash(_("Sharing settings saved."), "ok")
     return redirect(url_for("admin.settings_page"))
@@ -329,7 +306,7 @@ def settings_unlock():
             flash(error, "err")
             return redirect(url_for("admin.settings_page"))
         settings["lock_hash"] = auth.hash_password(password)
-        save_settings(settings)
+        save_settings()
     else:
         result = auth.try_unlock(password)
         if result != "ok":
@@ -356,7 +333,7 @@ def settings_password():
         flash(error, "err")
         return redirect(url_for("admin.settings_page"))
     settings["lock_hash"] = auth.hash_password(password)
-    save_settings(settings)
+    save_settings()
     auth.close_other_sessions()
     flash(_("Password saved."), "ok")
     response = redirect(url_for("admin.settings_page"))
@@ -388,7 +365,7 @@ def settings_token_create():
         "id": secrets.token_hex(6), "name": name, "hash": auth.token_hash(value),
         "write": request.form.get("access") == "write", "created": date.today().isoformat(), "last_used": None,
     })
-    save_settings(settings)
+    save_settings()
     return _render_settings(new_token={"name": name, "value": value})
 
 
@@ -399,7 +376,7 @@ def settings_token_revoke():
     if len(remaining) == len(settings["api_tokens"]):
         abort(404)
     settings["api_tokens"] = remaining
-    save_settings(settings)
+    save_settings()
     flash(_("Token revoked."), "ok")
     return redirect(url_for("admin.settings_page"))
 
@@ -417,7 +394,7 @@ def settings_notify():
         settings["notify_url"] = ""
     fmt = request.form.get("notify_format", settings["notify_format"])
     settings["notify_format"] = fmt if fmt in notify.FORMATS else "ntfy"
-    save_settings(settings)
+    save_settings()
     if request.form.get("test") and settings["notify_url"]:
         if notify.test():
             flash(_("Test message sent."), "ok")
