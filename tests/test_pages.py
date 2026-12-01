@@ -7,7 +7,7 @@ import pytest
 from conftest import ORIGIN
 from icalendar import Calendar
 
-from daytree import calendars, settings as cfg, pages, sync
+from daytree import calendars, settings as cfg, pages, sync, status
 
 BERLIN = ZoneInfo("Europe/Berlin")
 TODAY = date.today()
@@ -81,7 +81,7 @@ def test_added_as_an_address(client, monkeypatch):
     client.post("/settings/sources", data={"url": "https://school.example.com/termine.html", "name": "School"},
                 headers=ORIGIN, content_type="multipart/form-data")
     source = cfg.settings["calendars"][-1]
-    assert source["kind"] == "url" and source["name"] == "School" and sync.state["sources"][source["id"]]["format"] == "page"
+    assert source["kind"] == "url" and source["name"] == "School" and status.state["sources"][source["id"]]["format"] == "page"
     assert "school.example.com · Terminseite" in client.get("/settings", headers={"Accept-Language": "de"}).data.decode()
     events = calendars.occurrences(TODAY, TODAY + timedelta(days=8), [source["id"]])
     assert [e["title"] for e in events] == ["Laternenumzug (für Infos bitte klicken)", "Adventsbasteln", "Projektwoche",

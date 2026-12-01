@@ -7,6 +7,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.33.7] - 2026-12-01
+
+Internal clean-up of how the sync status is kept; nothing looks different.
+
+### Internal
+
+- The sync status has its own module, and the sync run records its result through it. `/api/status` no longer returns the internal `alerted` flag; its other fields are unchanged. An existing `state.json` loads as before (#116).
+
 ## [0.33.6] - 2026-12-01
 
 Internal clean-up: Calendars are called by the names in `GLOSSARY.md`. Existing installations and old backups keep working.
@@ -417,6 +425,7 @@ First public beta. Tested end to end with a real TimeTree account, a Cloudflare 
 - Behavior after a Cloudflare tunnel token is revoked has not been tested.
 
 [Unreleased]: https://github.com/storkakos/daytree/compare/v0.33.0...dev
+[0.33.7]: https://github.com/storkakos/daytree/compare/v0.33.6...v0.33.7
 [0.33.6]: https://github.com/storkakos/daytree/compare/v0.33.5...v0.33.6
 [0.33.5]: https://github.com/storkakos/daytree/compare/v0.33.4...v0.33.5
 [0.33.4]: https://github.com/storkakos/daytree/compare/v0.33.3...v0.33.4

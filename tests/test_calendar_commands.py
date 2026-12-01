@@ -8,7 +8,7 @@ import requests
 from conftest import use_calendar
 from test_sources import SECRET_URL, TODAY, answer, fetched, holidays  # noqa: F401 - fetched is a fixture
 
-from daytree import calendars, core, sync
+from daytree import calendars, core, sync, status
 
 OFFER = [{"name": "Family", "code": "fam123"}, {"name": "Work", "code": "work9"}]
 ids = lambda: [c["id"] for c in calendars.all_calendars()]
@@ -17,11 +17,11 @@ ids = lambda: [c["id"] for c in calendars.all_calendars()]
 def test_choose_keeps_chosen_calendars_and_drops_the_rest_with_their_data():
     family = use_calendar("BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n", "fam123", color="#112233")
     use_calendar("BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n", "work9")
-    sync.state.setdefault("sources", {})["work9"] = {"ok": True}
+    status.state.setdefault("sources", {})["work9"] = {"ok": True}
     calendars.choose_timetree(OFFER, {"fam123"})
     assert ids() == ["fam123"] and calendars.find("fam123")["token"] == family["token"]
     assert calendars.find("fam123")["color"] == "#112233"
-    assert calendars.load("work9") is None and "work9" not in sync.state["sources"]
+    assert calendars.load("work9") is None and "work9" not in status.state["sources"]
     calendars.choose_timetree(OFFER, {"work9", "fam123", "bogus"})
     assert ids() == ["fam123", "work9"]                                      # TimeTree's order
 
@@ -47,9 +47,9 @@ def test_add_subscribed_records_its_status_like_a_refresh(fetched):
     answers += [answer(holidays()), answer(holidays())]
     calendar = calendars.add_subscribed("", SECRET_URL, "720")
     assert calendar["name"] == "holidays.example.com" and calendar["interval_minutes"] == 720
-    added = dict(sync.state["sources"][calendar["id"]])
+    added = dict(status.state["sources"][calendar["id"]])
     assert sync.refresh(calendar) is None
-    refreshed = sync.state["sources"][calendar["id"]]
+    refreshed = status.state["sources"][calendar["id"]]
     assert set(added) == set(refreshed) == {"last_run", "ok", "message", "last_success", "format"}
     assert added["format"] == refreshed["format"] == "ics" and added["ok"] and added["message"] == "OK"
 
@@ -77,7 +77,7 @@ def test_fetch_errors_never_carry_the_url(fetched, failure, message):
     calendar = calendars.add_subscribed("", SECRET_URL)
     answers.append(failure())
     assert sync.refresh(calendar) == message
-    assert sync.state["sources"][calendar["id"]]["message"] == message
+    assert status.state["sources"][calendar["id"]]["message"] == message
     assert "PRIVATE-KEY-123" not in core.STATE_FILE.read_text()
     assert [o["title"] for o in calendars.occurrences(TODAY, TODAY + timedelta(days=5), [calendar["id"]])] == ["Autumn holidays"]
 
@@ -111,17 +111,17 @@ def test_remove_drops_events_and_status(fetched):
     sub = calendars.add_subscribed("", SECRET_URL)
     other = use_calendar("BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n", "fam123")
     calendars.remove(sub["id"])
-    assert ids() == ["fam123"] and calendars.load(sub["id"]) is None and sub["id"] not in sync.state["sources"]
+    assert ids() == ["fam123"] and calendars.load(sub["id"]) is None and sub["id"] not in status.state["sources"]
     assert calendars.load(other["id"])
 
 
 def test_replace_all_prunes_and_checks_the_new_ones():
     use_calendar("BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n", "old1")
-    sync.state.setdefault("sources", {})["old1"] = {"ok": True}
+    status.state.setdefault("sources", {})["old1"] = {"ok": True}
     calendars.replace_all([calendars.new("file", "New", "new1"), {"id": "../x", "kind": "file", "name": "bad"},
                            {"id": "n2", "kind": "file", "name": "Odd", "color": 5}])
     assert ids() == ["new1", "n2"] and calendars.find("n2")["color"] == ""
-    assert calendars.load("old1") is None and "old1" not in sync.state["sources"]
+    assert calendars.load("old1") is None and "old1" not in status.state["sources"]
 
 
 def test_renew_tokens_changes_every_token():

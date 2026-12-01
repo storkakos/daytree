@@ -6,7 +6,7 @@ from zoneinfo import available_timezones
 from flask import Blueprint, Response, abort, flash, jsonify, redirect, render_template, request, url_for
 from icalendar import Calendar
 
-from daytree import VERSION, auth, calendars, backup, display, notify, sync, tunnel
+from daytree import VERSION, auth, calendars, backup, display, notify, status, sync, tunnel
 from daytree import settings as setting_rules
 from daytree.core import WASTE_FILE, write_encrypted
 from daytree.settings import DEFAULT_TZ, LANGUAGES, PUBLIC_AREAS, SettingError, settings
@@ -46,7 +46,7 @@ def _render_settings(**extra):
     local, pub = ics_urls()
     tokens = [{k: v for k, v in t.items() if k != "hash"} for t in settings["api_tokens"]]
     return render_template(
-        "settings.html", s=display.view(), state=sync.state, running=sync.lock.locked(),
+        "settings.html", s=display.view(), state=status.summary(), running=sync.lock.locked(),
         next_run=datetime.fromtimestamp(sync.next_due).strftime("%H:%M") if sync.next_due else None,
         intervals=[(m, hours(m)) for m in range(_interval.low, _interval.high + 1, _interval.step)],
         timezones=sorted(z for z in available_timezones() if z.startswith(TIMEZONE_REGIONS)),
@@ -54,7 +54,7 @@ def _render_settings(**extra):
         waste=[(title, display.waste_color(title)) for title in display.waste_types()],
         ics_local=local, ics_pub=pub, tunnel=tunnel.status, lock_enabled=auth.SETTINGS_LOCK, default_color=calendars.DEFAULT_COLOR,
         calendar_feeds={s["id"]: ics_urls(f"/ics/{s['id']}?token={s['token']}") for s in calendars.all_calendars()},
-        source_states=sync.state.get("sources", {}), url_minutes=calendars.URL_MINUTES,
+        source_states=status.summary().get("sources", {}), url_minutes=calendars.URL_MINUTES,
         api_tokens=tokens, **extra,
     )
 

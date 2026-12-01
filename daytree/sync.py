@@ -1,6 +1,5 @@
 """Fetching: the TimeTree export, calendars from files and URLs, the ICS repair and the scheduler. Fetched events go
 to the Calendars module to store."""
-import json
 import os
 import re
 import subprocess
@@ -11,8 +10,9 @@ from datetime import date, datetime, timedelta, timezone
 import requests
 from icalendar import Calendar
 
-from daytree import VERSION, calendars, notify, pages
-from daytree.core import DATA, STATE_FILE
+from daytree import VERSION, calendars, notify, pages, status
+from daytree.status import state
+from daytree.core import DATA
 from daytree.settings import effective_timezone, settings
 
 MAX_SOURCE_BYTES = 5 * 1024 * 1024
@@ -20,25 +20,6 @@ fetch_lock = threading.Lock()  # one URL fetch at a time
 
 lock = threading.Lock()          # one sync at a time
 next_due = 0.0
-state = {"last_run": None, "last_success": None, "ok": None, "message": "No sync yet", "events": 0}
-
-
-# ---------------------------------------------------------------- sync state
-def _save_state():
-    DATA.mkdir(parents=True, exist_ok=True)
-    STATE_FILE.write_text(json.dumps(state))
-
-
-def load_state():
-    if STATE_FILE.exists():
-        try:
-            state.update(json.loads(STATE_FILE.read_text()))
-        except Exception:
-            pass
-
-
-def _now():
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 # ---------------------------------------------------------------- stored calendars
@@ -136,10 +117,10 @@ def run_sync():
         return
     try:
         DATA.mkdir(parents=True, exist_ok=True)
-        state["last_run"] = _now()
+        status.started()
         s, timetree_calendars = settings, calendars.timetree()
         if not s["email"] or not s["password"] or not timetree_calendars:
-            state.update(ok=False, message="Please configure credentials and calendar under Settings")
+            status.record(False, "Please configure credentials and calendar under Settings")
             return
         # Credentials go to the child process via its environment only - never argv, never disk.
         env = {**os.environ, "TIMETREE_EMAIL": s["email"], "TIMETREE_PASSWORD": s["password"]}
@@ -151,12 +132,12 @@ def run_sync():
                 errors.append(f"{calendar['name']}: {error}" if len(timetree_calendars) > 1 else error)
         prune_calendars()
         if errors:
-            state.update(ok=False, message=" | ".join(errors)[:300], events=calendars.count_events())
+            status.record(False, " | ".join(errors)[:300], events=calendars.count_events())
         else:
-            state.update(ok=True, last_success=_now(), message="OK", events=calendars.count_events())
+            status.record(True, "OK", events=calendars.count_events())
     finally:
         notify.after_sync(state)
-        _save_state()
+        status.save()
         lock.release()
 
 
@@ -206,13 +187,13 @@ def download(url):
 def record_fetch(calendar_id, format=None, error=None):
     """Notes the result of fetching a URL calendar for the settings: its format when it worked, else the error.
     Returns the error or None."""
-    status = state.setdefault("sources", {}).setdefault(calendar_id, {})
-    status["last_run"] = time.time()
+    result = state.setdefault("sources", {}).setdefault(calendar_id, {})
+    result["last_run"] = time.time()
     if error is None:
-        status.update(ok=True, message="OK", last_success=_now(), format=format)
+        result.update(ok=True, message="OK", last_success=status.stamp(), format=format)
     else:
-        status.update(ok=False, message=error)
-    _save_state()
+        result.update(ok=False, message=error)
+    status.save()
     return error
 
 

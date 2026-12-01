@@ -7,7 +7,7 @@ import pytest
 import requests
 from conftest import ORIGIN, PUBLIC, use_calendar
 
-from daytree import calendars, backup, core, sync, settings as cfg
+from daytree import calendars, backup, core, sync, settings as cfg, status
 
 TODAY = date.today()
 SECRET_URL = "https://holidays.example.com/feed.ics?key=PRIVATE-KEY-123"
@@ -96,7 +96,7 @@ def test_update_now(client, fetched):
     assert "PRIVATE-KEY-123" not in r.data.decode() and "PRIVATE-KEY-123" not in core.STATE_FILE.read_text()
     answers.append(answer(holidays()))
     r = client.post("/settings/sources", data={"refresh": source["id"]}, headers=ORIGIN, follow_redirects=True)
-    assert sync.state["sources"][source["id"]]["ok"] is True
+    assert status.state["sources"][source["id"]]["ok"] is True
 
 
 def test_each_url_on_its_own_interval(client, fetched):
@@ -104,7 +104,7 @@ def test_each_url_on_its_own_interval(client, fetched):
     answers.append(answer(holidays()))
     add(client, url=SECRET_URL, interval="60")
     source = cfg.settings["calendars"][-1]
-    last = sync.state["sources"][source["id"]]["last_run"]
+    last = status.state["sources"][source["id"]]["last_run"]
     sync.refresh_due(last + 59 * 60)
     assert get.call_count == 1
     answers.append(answer(holidays("Winter holidays")))
