@@ -7,6 +7,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.33.8] - 2026-12-01
+
+Internal clean-up of how each Calendar's fetch status is kept; nothing looks different.
+
+### Internal
+
+- Each Calendar's fetch result is recorded in the sync-status module, which also decides when a refresh is due. The Calendars module tells it to forget a Calendar when it drops one. The status lines and `/api/status` are unchanged (#117).
+
 ## [0.33.7] - 2026-12-01
 
 Internal clean-up of how the sync status is kept; nothing looks different.
@@ -425,6 +433,7 @@ First public beta. Tested end to end with a real TimeTree account, a Cloudflare 
 - Behavior after a Cloudflare tunnel token is revoked has not been tested.
 
 [Unreleased]: https://github.com/storkakos/daytree/compare/v0.33.0...dev
+[0.33.8]: https://github.com/storkakos/daytree/compare/v0.33.7...v0.33.8
 [0.33.7]: https://github.com/storkakos/daytree/compare/v0.33.6...v0.33.7
 [0.33.6]: https://github.com/storkakos/daytree/compare/v0.33.5...v0.33.6
 [0.33.5]: https://github.com/storkakos/daytree/compare/v0.33.4...v0.33.5

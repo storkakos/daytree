@@ -11,7 +11,6 @@ import requests
 from icalendar import Calendar
 
 from daytree import VERSION, calendars, notify, pages, status
-from daytree.status import state
 from daytree.core import DATA
 from daytree.settings import effective_timezone, settings
 
@@ -20,14 +19,6 @@ fetch_lock = threading.Lock()  # one URL fetch at a time
 
 lock = threading.Lock()          # one sync at a time
 next_due = 0.0
-
-
-# ---------------------------------------------------------------- stored calendars
-def prune_calendars():
-    """Removes the stored events and sync status of calendars that are gone."""
-    calendars.prune()
-    for calendar_id in set(state.get("sources", {})) - {s["id"] for s in calendars.all_calendars()}:
-        state["sources"].pop(calendar_id, None)
 
 
 # ---------------------------------------------------------------- TimeTree
@@ -130,13 +121,13 @@ def run_sync():
             error = _export(calendar, env)
             if error:
                 errors.append(f"{calendar['name']}: {error}" if len(timetree_calendars) > 1 else error)
-        prune_calendars()
+        calendars.drop_missing()
         if errors:
             status.record(False, " | ".join(errors)[:300], events=calendars.count_events())
         else:
             status.record(True, "OK", events=calendars.count_events())
     finally:
-        notify.after_sync(state)
+        notify.after_sync(status.state)
         status.save()
         lock.release()
 
@@ -184,33 +175,20 @@ def download(url):
     return raw
 
 
-def record_fetch(calendar_id, format=None, error=None):
-    """Notes the result of fetching a URL calendar for the settings: its format when it worked, else the error.
-    Returns the error or None."""
-    result = state.setdefault("sources", {}).setdefault(calendar_id, {})
-    result["last_run"] = time.time()
-    if error is None:
-        result.update(ok=True, message="OK", last_success=status.stamp(), format=format)
-    else:
-        result.update(ok=False, message=error)
-    status.save()
-    return error
-
-
 def refresh(calendar):
     """Fetches one URL calendar now and notes the result for the settings. Returns the error or None."""
     with fetch_lock:
         try:
-            return record_fetch(calendar["id"], format=fetch_url(calendar))
+            return status.record_calendar(calendar["id"], format=fetch_url(calendar))
         except ValueError as e:
-            return record_fetch(calendar["id"], error=str(e))
+            return status.record_calendar(calendar["id"], error=str(e))
 
 
 def refresh_due(now=None):
     """Fetches every URL calendar whose interval has passed since its last attempt."""
     now = now or time.time()
     for calendar in calendars.subscribed():
-        last = state.get("sources", {}).get(calendar["id"], {}).get("last_run", 0)
+        last = status.last_fetch(calendar["id"])
         if now >= last + calendar["interval_minutes"] * 60:
             refresh(calendar)
 

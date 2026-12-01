@@ -84,10 +84,12 @@ def _save():
     _settings().save()
 
 
-def _dropped():
+def drop_missing():
     """After Calendars were dropped: their stored events and sync status go too."""
-    from daytree import sync        # late: sync imports this module
-    sync.prune_calendars()
+    from daytree import status
+    prune()
+    for calendar_id in status.calendar_ids() - {c["id"] for c in all_calendars()}:
+        status.forget(calendar_id)
 
 
 def choose_timetree(offer, codes):
@@ -100,7 +102,7 @@ def choose_timetree(offer, codes):
             chosen.append(current.get(entry["code"]) or new("timetree", entry["name"], entry["code"]))
     _settings().settings["calendars"] = chosen + added()
     _save()
-    _dropped()
+    drop_missing()
 
 
 def add_uploaded(name, raw):
@@ -110,7 +112,7 @@ def add_uploaded(name, raw):
     try:
         sync.store_calendar(calendar, raw)
     except ValueError:
-        _dropped()                  # a half-stored calendar does not stay
+        drop_missing()                  # a half-stored calendar does not stay
         raise
     _settings().settings["calendars"].append(calendar)
     _save()
@@ -120,7 +122,7 @@ def add_uploaded(name, raw):
 def add_subscribed(name, url, minutes=None):
     """Adds a Subscribed calendar and fetches it once. Raises ValueError (never carrying the URL) if the address is
     not usable or cannot be fetched."""
-    from daytree import sync
+    from daytree import status, sync
     parts = urllib.parse.urlsplit(url)
     if parts.scheme.lower() not in ("https", "http", "webcal") or not parts.hostname or len(url) > 2000:
         raise ValueError("Enter an address that starts with https://, http:// or webcal://.")
@@ -128,11 +130,11 @@ def add_subscribed(name, url, minutes=None):
     try:
         found = sync.fetch_url(calendar)
     except ValueError:
-        _dropped()
+        drop_missing()
         raise
     _settings().settings["calendars"].append(calendar)
     _save()
-    sync.record_fetch(calendar["id"], format=found)
+    status.record_calendar(calendar["id"], format=found)
     return calendar
 
 
@@ -175,7 +177,7 @@ def remove(calendar_id):
     """Removes a Calendar with its stored events and sync status."""
     _settings().settings["calendars"] = [c for c in all_calendars() if c["id"] != calendar_id]
     _save()
-    _dropped()
+    drop_missing()
 
 
 def replace_all(new_calendars):
@@ -184,7 +186,7 @@ def replace_all(new_calendars):
     cfg.settings["calendars"] = new_calendars
     normalize(cfg.settings)
     _save()
-    _dropped()
+    drop_missing()
 
 
 # ---------------------------------------------------------------- normalizing
