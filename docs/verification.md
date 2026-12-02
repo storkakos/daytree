@@ -26,6 +26,21 @@ The original author worked in a sandbox without a Docker daemon, without access 
 - After the split into the `daytree/` package (2026-11-02): the image builds, the container becomes healthy as uid 1000,
   `tests/port_check.py` prints `ALL OK`, the key and settings files have mode 600, and `pytest` passes on Linux.
 
+## `tools/release_check.py` against `dev` (2026-12-02, #186)
+
+Real run of the script on `dev` at 0.33.17 (throwaway container, TimeTree test account, two Subscribed calendars, real
+waste ICS, Cloudflare test tunnel): 34 passed, 0 failed. The ten failures of its first run were faults of the script,
+not the app:
+
+- Cloudflare answered 403 to every public request because of urllib's default `Python-urllib` user agent; the script
+  now sends its own.
+- The waste calendar's remove button (`value="1"`) was taken for a third Subscribed calendar; only "Update now"
+  buttons are read now.
+- `/ics/<id>` was called with the main ICS token instead of the Calendar's own token, and `/api/tasks/1` with a task
+  that did not exist; the script now uses the Calendar token and adds a task first.
+- The HTML check counted the feed tokens and the TimeTree e-mail on the internal settings page, which shows them by
+  design. They are allowed there only; every other page is checked for every secret, and a finding names the secret.
+
 ## Verified for 0.33.9 in the real app (2026-12-02, Docker, built from `dev`, before the release to `main`)
 
 Covers every change since 0.33.0 (0.33.1–0.33.9). Throwaway container on `127.0.0.1:8099`, real TimeTree test account,
