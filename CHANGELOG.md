@@ -7,6 +7,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.33.17] - 2026-12-02
+
+Dependency updates; the app is unchanged.
+
+### Changed
+
+- Updated gunicorn to 27.0.1 and icalendar to 7.3.2. Requirements are now compiled for the image's Python 3.15, so two packages only older Python versions need are no longer installed (#178).
+
 ## [0.33.16] - 2026-12-02
 
 Internal clean-up of the TimeTree sign-in and export; signing in, the TimeTree offer and Syncs are unchanged.
@@ -498,6 +506,7 @@ First public beta. Tested end to end with a real TimeTree account, a Cloudflare 
 - Behavior after a Cloudflare tunnel token is revoked has not been tested.
 
 [Unreleased]: https://github.com/storkakos/daytree/compare/v0.33.0...dev
+[0.33.17]: https://github.com/storkakos/daytree/compare/v0.33.16...v0.33.17
 [0.33.16]: https://github.com/storkakos/daytree/compare/v0.33.15...v0.33.16
 [0.33.15]: https://github.com/storkakos/daytree/compare/v0.33.14...v0.33.15
 [0.33.14]: https://github.com/storkakos/daytree/compare/v0.33.13...v0.33.14
