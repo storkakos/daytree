@@ -7,6 +7,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.33.12] - 2026-12-02
+
+Internal clean-up of how the Weather is looked up; the homepage weather, the weather settings and the weather API are unchanged.
+
+### Internal
+
+- Internal: the Weather has its own module, which owns the cache, its 30-minute expiry, the geocoding of the address and the forecast, with the current time passed in. Homepage lookups reach the network through one network adapter that tests replace with a fake; the weather route only maps HTTP (#167).
+
 ## [0.33.11] - 2026-12-02
 
 Internal clean-up of how the Waste calendar is stored; the bins on the homepage, the waste settings and backups are unchanged.
@@ -458,6 +466,7 @@ First public beta. Tested end to end with a real TimeTree account, a Cloudflare 
 - Behavior after a Cloudflare tunnel token is revoked has not been tested.
 
 [Unreleased]: https://github.com/storkakos/daytree/compare/v0.33.0...dev
+[0.33.12]: https://github.com/storkakos/daytree/compare/v0.33.11...v0.33.12
 [0.33.11]: https://github.com/storkakos/daytree/compare/v0.33.10...v0.33.11
 [0.33.10]: https://github.com/storkakos/daytree/compare/v0.33.9...v0.33.10
 [0.33.9]: https://github.com/storkakos/daytree/compare/v0.33.8...v0.33.9

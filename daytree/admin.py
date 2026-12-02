@@ -5,7 +5,7 @@ from zoneinfo import available_timezones
 
 from flask import Blueprint, Response, abort, flash, jsonify, redirect, render_template, request, url_for
 
-from daytree import VERSION, auth, calendars, backup, display, notify, status, sync, tunnel, waste
+from daytree import VERSION, auth, calendars, backup, display, notify, status, sync, tunnel, waste, weather
 from daytree import settings as setting_rules
 from daytree.settings import DEFAULT_TZ, LANGUAGES, PUBLIC_AREAS, SettingError, settings
 from daytree.i18n import _, hours
@@ -220,7 +220,7 @@ def settings_display():
     except SettingError:
         abort(400)
     if clear_weather:
-        display.weather.clear()
+        weather.clear()
     if request.headers.get("X-Autosave"):
         return jsonify(message=message, weather_city=settings["weather_city"])
     flash(message, "ok")
@@ -412,7 +412,7 @@ def settings_restore():
         return redirect(url_for("admin.settings_page"))
     backup.restore(content)
     auth.close_other_sessions()
-    display.weather.clear()
+    weather.clear()
     sync.reset_timer()
     tunnel.restart.set()
     flash(_("Backup restored."), "ok")
