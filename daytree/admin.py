@@ -166,9 +166,7 @@ def settings_sources():
     upload, url = request.files.get("file"), request.form.get("url", "").strip()
     try:
         if upload and upload.filename:
-            raw = upload.read(sync.MAX_SOURCE_BYTES + 1)
-            if len(raw) > sync.MAX_SOURCE_BYTES:
-                raise ValueError("The file is too large.")
+            raw = calendars.read_upload(upload)
             calendars.add_uploaded(name or upload.filename.rsplit(".", 1)[0][:60] or _("Calendar"), raw)
         elif url:
             calendars.add_subscribed(name, url, request.form.get("interval"))

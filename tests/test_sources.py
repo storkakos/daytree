@@ -63,7 +63,7 @@ def test_add_a_file(client):
     assert b"Autumn holidays" not in core.calendar_file(source["id"]).read_bytes()
 
 
-@pytest.mark.parametrize("body", [b"not a calendar", b"x" * (sync.MAX_SOURCE_BYTES + 1)])
+@pytest.mark.parametrize("body", [b"not a calendar", b"x" * (calendars.MAX_BYTES + 1)])
 def test_bad_files_are_refused(client, body):
     before = list(cfg.settings["calendars"])
     r = add(client, file=body)
