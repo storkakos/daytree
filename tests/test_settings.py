@@ -204,6 +204,35 @@ def test_single_writer_scan_catches_violations(tmp_path):
     assert not single_writer_violations([ok])
 
 
+# Only daytree/tasks.py writes the Tasks file (core.py only defines where it is).
+TOUCHES_TASKS_FILE = re.compile(r"\bTASKS_FILE\b")
+
+
+def tasks_writer_violations(files):
+    found = []
+    for f in files:
+        if f.name in ("tasks.py", "core.py"):
+            continue
+        for number, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+            if TOUCHES_TASKS_FILE.search(line.split("#")[0]):
+                found.append(f"{f.name}:{number}: touches the Tasks file: {line.strip()}")
+    return found
+
+
+def test_only_the_tasks_module_writes_tasks():
+    assert not tasks_writer_violations(sorted((ROOT / "daytree").glob("*.py")))
+
+
+def test_tasks_writer_scan_catches_violations(tmp_path):
+    bad = tmp_path / "other.py"
+    bad.write_text('write_encrypted(TASKS_FILE, [])\ncore.TASKS_FILE.unlink()\nfrom daytree.core import TASKS_FILE\n',
+                   encoding="utf-8")
+    assert len(tasks_writer_violations([bad])) == 3
+    ok = tmp_path / "fine.py"
+    ok.write_text('tasks.add("Milk")\nx = tasks.all_tasks()  # not TASKS_FILE\n', encoding="utf-8")
+    assert not tasks_writer_violations([ok])
+
+
 def test_rules_for_notification_address_and_waste_colors(monkeypatch):
     monkeypatch.setattr(cfg, "save", lambda: None)
     for bad in ("ftp://x", "no scheme", "https://a b", "https://" + "a" * 500):
