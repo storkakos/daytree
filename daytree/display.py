@@ -3,7 +3,6 @@ import json
 import random
 import time
 import urllib.parse
-import urllib.request
 from datetime import date, timedelta, timezone
 
 from flask import Blueprint, jsonify, render_template, request
@@ -15,7 +14,7 @@ from daytree.core import BACKGROUND_FILE
 from daytree.settings import DEFAULTS, LANGUAGES, SECRET_KEYS, effective_timezone, needs_setup, settings
 from daytree.i18n import _, hours, language
 from daytree.calendars import as_json, occurrences
-from daytree import status, waste
+from daytree import network, status, waste, weather
 
 bp = Blueprint("display", __name__)
 
@@ -24,21 +23,8 @@ FONT_NAMES = {"inter": "Inter", "nunito": "Nunito", "poppins": "Poppins", "lora"
 FONTS = {key: FONT_NAMES.get(key) for key in setting_rules.choices("font_family")}     # None = the system font
 WASTE_MAX_BYTES = waste.MAX_BYTES          # the limit lives in the Waste calendar module
 BACKGROUND_SECONDS = {"hour": 3600, "day": 86400, "fixed": float("inf")}
-WEATHER_TEXT = {
-    "Clear sky": (0,),
-    "Partly cloudy": (1, 2),
-    "Overcast": (3,),
-    "Fog": (45, 48),
-    "Drizzle": (51, 53, 55, 56, 57),
-    "Rain": (61, 63, 65, 66, 67, 80, 81, 82),
-    "Snow": (71, 73, 75, 77, 85, 86),
-    "Thunderstorm": (95, 96, 99),
-}
-WEATHER_ICONS = {       # names in static/weather-sprites.svg
-    "clearsky": (0,), "fewclouds": (1,), "brokenclouds": (2,), "overcastclouds": (3,), "mist": (45, 48),
-    "lightrain": (51, 53, 55, 56, 57), "rain": (61, 63, 65, 66, 67), "sunnyrain": (80, 81, 82),
-    "snow": (71, 73, 75, 77, 85, 86), "thunderstorm": (95, 96, 99),
-}
+WEATHER_TEXT = weather.TEXT          # the Weather lives in its own module
+WEATHER_ICONS = weather.ICONS
 
 
 def view():
@@ -157,9 +143,8 @@ def api_waste():
 
 # ---------------------------------------------------------------- background photos
 def fetch_json(url, headers=None):
-    """External lookups stay short: the homepage keeps its last values if a service is unreachable."""
-    with urllib.request.urlopen(urllib.request.Request(url, headers=headers or {}), timeout=8) as response:
-        return json.loads(response.read())
+    """The homepage's lookups go through the network adapter; tests can replace this name with a fake."""
+    return network.get_json(url, headers)
 
 
 def background_seconds():
@@ -175,7 +160,6 @@ def load_backgrounds():
 
 
 backgrounds = load_backgrounds()      # orientation -> {"url", "author", "link", "location", "fetched"}
-weather = {}
 
 
 def picsum_photo(orientation):
@@ -211,39 +195,12 @@ def api_background_refresh():
 
 
 # ---------------------------------------------------------------- weather
+weather_icon = weather.icon
+
+
 def geocode(city):
-    """First match of a place name as (lat, lon, label), or None."""
-    query = urllib.parse.urlencode({"name": city, "count": 1, "language": language()})
-    results = fetch_json(f"https://geocoding-api.open-meteo.com/v1/search?{query}").get("results")
-    if not results:
-        return None
-    return results[0]["latitude"], results[0]["longitude"], results[0]["name"]
-
-
-def weather_icon(code, day=True):
-    name = next((icon for icon, codes in WEATHER_ICONS.items() if code in codes), "overcastclouds")
-    if name == "sunnyrain" and not day:
-        name = "rain"                # the sprite has no night version of this one
-    return f"weather-{'day' if day else 'night'}-{name}"
-
-
-def forecast(data):
-    """The next 10 hours and every day from an Open-Meteo answer. Times stay local to the place."""
-    now = data["current"].get("time", "")[:13]
-    hourly, daily = data.get("hourly", {}), data.get("daily", {})
-    hours = [
-        {"time": t, "temperature": round(value), "icon": weather_icon(code, bool(day))}
-        for t, value, code, day in zip(hourly.get("time", []), hourly.get("temperature_2m", []), hourly.get("weather_code", []),
-                                       hourly.get("is_day", [1] * len(hourly.get("time", []))))
-        if t[:13] >= now and value is not None
-    ]
-    days = [
-        {"date": d, "high": round(high), "low": round(low), "icon": weather_icon(code)}
-        for d, high, low, code in zip(daily.get("time", []), daily.get("temperature_2m_max", []),
-                                      daily.get("temperature_2m_min", []), daily.get("weather_code", []))
-        if high is not None and low is not None
-    ]
-    return {"hours": hours[:10], "days": days}
+    """First match of a place name as (lat, lon, label), or None. A failed lookup raises."""
+    return weather.geocode(city, language(), fetch=fetch_json)
 
 
 @bp.get("/api/weather")
@@ -251,22 +208,9 @@ def api_weather():
     lat, lon = settings["weather_lat"], settings["weather_lon"]
     if not settings["weather_enabled"] or lat is None:
         return jsonify(enabled=False)
-    if time.time() >= weather.get("expires", 0):
-        query = urllib.parse.urlencode({
-            "latitude": lat, "longitude": lon, "current": "temperature_2m,weather_code,is_day",
-            "hourly": "temperature_2m,weather_code,is_day", "daily": "weather_code,temperature_2m_max,temperature_2m_min",
-            "forecast_days": 15,         # today and the longest upcoming range
-            "temperature_unit": settings["weather_unit"], "timezone": "auto",
-        })
-        try:
-            data = fetch_json(f"https://api.open-meteo.com/v1/forecast?{query}")
-            current = data["current"]
-            weather.update(temperature=round(current["temperature_2m"]), code=current["weather_code"], expires=time.time() + 1800,
-                           day=bool(current.get("is_day", 1)), **forecast(data))
-        except Exception:  # noqa: BLE001
-            if "code" not in weather:
-                return jsonify(enabled=False)
-    text = next((t for t, codes in WEATHER_TEXT.items() if weather["code"] in codes), "Overcast")
-    return jsonify(enabled=True, temperature=weather["temperature"], text=_(text), city=settings["weather_city"],
-                   icon=weather_icon(weather["code"], weather["day"]),
-                   hours=weather["hours"], days=weather["days"][:settings["upcoming_days"]])
+    now = weather.current(lat, lon, settings["weather_unit"], time.time(), fetch=fetch_json)
+    if now is None:
+        return jsonify(enabled=False)
+    return jsonify(enabled=True, temperature=now["temperature"], text=_(weather.text(now["code"])), city=settings["weather_city"],
+                   icon=weather.icon(now["code"], now["day"]),
+                   hours=now["hours"], days=now["days"][:settings["upcoming_days"]])
