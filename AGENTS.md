@@ -100,6 +100,7 @@ Cloudflare tunnel ──► :8080 (Cf-* hdrs) ├─► gunicorn (1 worker, 4 th
 | `.github/` | Tests on every pull request, Dependabot updates against `dev`, and `publish.yml`: on a published GitHub release, the image for amd64 and arm64 goes to `ghcr.io/storkakos/daytree` as `x.y.z`, `x.y` and `latest`. |
 | `static/` | Logo, favicon, home screen icons, `manifest.json` (app install for `/` only; `icon-192.png` is the logo scaled down) and weather icons (`weather-sprites.svg`, from Bonjourr). No service worker: no offline mode on purpose. |
 | `tests/`, `pytest.ini` | pytest suite (no network/Docker). `test_access.py` holds the access table. File modes and the fake `cloudflared` need Linux; those tests are skipped on Windows. |
+| `.claude/skills/work-issue/` | Skill and `work-issue.sh` for the coordinating agent: start an issue agent in a worktree, merge its pull request after green checks, close the issue, tag, clean up. Tooling only. |
 | `tools/check_version.py` | CI check that shipped code raises `VERSION` and has a changelog section; stdlib only. |
 | `tests/port_check.py` | Checks internal/public port detection against the running container. Prints `ALL OK`. |
 | `.env.example` | Only `PORT` and an optional `SECRET_KEY`. **No credentials belong in env files.** |
@@ -350,6 +351,8 @@ dependencies give. After a change, update section 4 of this file with what you a
   into `main`. The pull request closes the issue with `Closes #19`.
 - Work each issue in its own git worktree on that branch, so several issues never share a checkout. Remove the
   worktree and the local branch once the pull request is merged.
+- The coordinating agent runs these steps (worktree, issue agent, waiting for checks, merge, closing, tag, cleanup)
+  with the `work-issue` skill (`.claude/skills/work-issue/`). Issue agents do not need it.
 - A pull request into `dev` is merged as soon as its checks pass, so the owner can test it on the test box. Check that
   every check reports success (`gh pr checks <n> --json state`) before merging; a piped or filtered watch command can
   hide a failure. Merges into `main` and GitHub releases need the owner's approval.
