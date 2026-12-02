@@ -79,7 +79,7 @@ Descriptions of what a module does are in its docstring and the code. This table
 | `Dockerfile`, `docker-compose.yml` | Alpine, non-root `appuser`; named volumes `daytree-data` (`/data`) and `daytree-secrets` (`/secrets`); only port 8080 published; both `image:` and `build: .`. |
 | `requirements.txt`, `requirements-dev.txt` | Generated with `pip-compile` from the `.in` files. Do not edit by hand. |
 | `.env.example` | Only `PORT` and an optional `SECRET_KEY`. **No credentials belong in env files.** |
-| `.github/` | Tests on every pull request, Dependabot against `dev`, `publish.yml` publishes the image on a GitHub release. |
+| `.github/` | Tests on every pull request, Dependabot against `dev` (grouped: one pull request for all actions updates, one for all pip updates; commit prefix `#176`; a grouped pip pull request is taken over by an agent branch that raises the patch version, since it changes shipped code), `publish.yml` publishes the image on a GitHub release. |
 | `tools/check_version.py` | CI version check (section 6, Releases). |
 | `tools/release_check.py` | Real-app check before a release; see `docs/releases.md`. |
 | `.claude/skills/work-issue/` | Steps of the coordinating agent; issue agents do not need it. |
