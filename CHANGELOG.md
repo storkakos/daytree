@@ -7,6 +7,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.33.16] - 2026-12-02
+
+Internal clean-up of the TimeTree sign-in and export; signing in, the TimeTree offer and Syncs are unchanged.
+
+### Internal
+
+- Internal: a TimeTree module owns the sign-in, the TimeTree offer and the export, and is the only code that hands the TimeTree credentials to the exporter (through its environment only). The Sync code keeps running a Sync and the Fetch of Subscribed calendars; the settings page calls the TimeTree module for the sign-in (#171).
+
 ## [0.33.15] - 2026-12-02
 
 Internal clean-up of how calendar data is stored; Syncs, uploads, Fetches and the feeds are unchanged.
@@ -490,6 +498,7 @@ First public beta. Tested end to end with a real TimeTree account, a Cloudflare 
 - Behavior after a Cloudflare tunnel token is revoked has not been tested.
 
 [Unreleased]: https://github.com/storkakos/daytree/compare/v0.33.0...dev
+[0.33.16]: https://github.com/storkakos/daytree/compare/v0.33.15...v0.33.16
 [0.33.15]: https://github.com/storkakos/daytree/compare/v0.33.14...v0.33.15
 [0.33.14]: https://github.com/storkakos/daytree/compare/v0.33.13...v0.33.14
 [0.33.13]: https://github.com/storkakos/daytree/compare/v0.33.12...v0.33.13
