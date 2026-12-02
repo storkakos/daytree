@@ -35,6 +35,8 @@ BASE = f"http://127.0.0.1:{PORT}"
 IMAGE, CONTAINER, VOLUMES = "daytree-check", "daytree-check", ("dtc-data", "dtc-secrets")
 KEYS = ("timetree_email", "timetree_password", "subscribed_events_url", "subscribed_ics_url", "waste_ics_url",
         "tunnel_token", "public_hostname")
+# Cloudflare's browser check answers 403 to urllib's default "Python-urllib" user agent, so every request names itself
+USER_AGENT = "Mozilla/5.0 (compatible; daytree-release-check)"
 RETRY_STATUS = (502, 503, 504, 530)       # Cloudflare answers these for a few seconds while the tunnel reconnects
 AREA_COLUMNS = {"ics": 3, "homepage": 4, "api": 5}   # public columns of the access table; column 2 = nothing shared
 AREA_SETS = ([], ["ics"], ["homepage"], ["api"], ["ics", "homepage", "api"])
@@ -56,6 +58,9 @@ STEPS = [
 ]
 
 results, secret_values, ctx = [], set(), {}
+secret_names = {}          # value -> name, so a finding names the secret without printing it
+# shown on the internal settings page by design (the feed addresses and the sign-in form); no other page may show them
+SETTINGS_PAGE_SHOWS = {"ics_token", "calendar_token", "timetree_email"}
 
 
 def record(status, name, detail=""):
@@ -103,17 +108,17 @@ def multipart(fields, files):
     return body + f"--{boundary}--\r\n".encode(), f"multipart/form-data; boundary={boundary}"
 
 
-def http(method, url, headers=None, form=None, files=None, retry=False):
+def http(method, url, headers=None, form=None, files=None, retry=False, body=None):
     """(status, body). Forms are sent from memory with a matching Origin; nothing secret goes into argv."""
-    headers = dict(headers or {})
-    data = None
+    headers = {"User-Agent": USER_AGENT, **(headers or {})}
+    data = body
     if files:
         data, headers["Content-Type"] = multipart(form or {}, files)
     elif form is not None:
         pairs = [(k, v) for k, vs in form.items() for v in (vs if isinstance(vs, list) else [vs])]
         data = urllib.parse.urlencode(pairs).encode()
         headers["Content-Type"] = "application/x-www-form-urlencoded"
-    elif method == "POST":
+    elif method == "POST" and data is None:
         data = b""
     deadline = time.time() + (90 if retry else 0)
     while True:
@@ -172,8 +177,10 @@ def matches(expected, status):
 
 
 def fill(path, ctx):
-    return (path.replace("{good}", ctx["ics_token"]).replace("{bad}", "bad-token")
-            .replace("fam123", ctx["calendar_id"]))
+    """A real path for an access-table row: the Calendar feed takes its own token, the main feed the ICS token."""
+    good = ctx["calendar_token"] if path.startswith("/ics/fam123") else ctx["ics_token"]
+    return (path.replace("{good}", good).replace("{bad}", "bad-token")
+            .replace("fam123", ctx["calendar_id"]).replace("/api/tasks/1", f"/api/tasks/{ctx.get('task_id', '1')}"))
 
 
 # ------------------------------------------------------------------ the steps
@@ -191,6 +198,7 @@ def preflight():
     if missing:
         sys.exit(f"The secrets file lacks: {', '.join(missing)}")
     secret_values.update(str(data[k]) for k in KEYS if k != "public_hostname")
+    secret_names.update({str(data[k]): k for k in KEYS if k != "public_hostname"})
     docker("version", "--format", "{{.Server.Version}}")
     record("PASS", "preflight", "secrets file mode 600, all keys present, docker answers")
     return data
@@ -228,7 +236,7 @@ def add_calendars(s):
     if check(code == 200 and b"BEGIN:VCALENDAR" in body, "waste calendar downloaded", f"status {code}"):
         post("/settings/waste", {"waste_enabled": "1"}, {"waste_file": ("waste.ics", body)})
     page = http("GET", BASE + "/settings")[1].decode()
-    ids = re.findall(r'name="(?:refresh|remove)" value="([^"]+)"', page)
+    ids = re.findall(r'name="refresh" value="([^"]+)"', page)   # only Subscribed calendars have "Update now"
     ctx["added_ids"] = list(dict.fromkeys(ids))
     for calendar_id in ctx["added_ids"]:
         post("/settings/sources", {"refresh": calendar_id})
@@ -245,6 +253,7 @@ def add_calendars(s):
 def forms():
     ctx["backup_password"] = "check-" + uuid.uuid4().hex
     secret_values.add(ctx["backup_password"])
+    secret_names[ctx["backup_password"]] = "backup_password"
     for path, form in (("/settings/display", {"weather_city": "Berlin"}),
                        ("/settings/notify", {"notify_format": "plain"}),
                        ("/settings/password", {"password": ctx["backup_password"], "confirm": ctx["backup_password"]})):
@@ -255,13 +264,19 @@ def forms():
     if check(bool(token), "API token created and shown once", f"status {code}"):
         ctx["api_token"] = token.group(0)
         secret_values.add(ctx["api_token"])
+        secret_names[ctx["api_token"]] = "api_token"
+    code, body = http("POST", BASE + "/api/tasks", {"Origin": BASE, "Content-Type": "application/json"},
+                      body=json.dumps({"title": "Release check"}).encode())
+    if check(code == 201, "task added for the /api/tasks/<id> rows", f"status {code}"):
+        ctx["task_id"] = json.loads(body)["id"]
     page = http("GET", BASE + "/settings")[1].decode()
     ics = re.findall(r"/ics\?token=([\w-]+)", page)
-    one = re.findall(r"/ics/(\w+)\?token=([\w-]+)", page)
+    one = re.findall(r"/ics/([\w-]+)\?token=([\w-]+)", page)
     if check(bool(ics) and bool(one), "feed addresses on the settings page", "not found"):
         ctx["ics_token"], (ctx["calendar_id"], ctx["calendar_token"]) = ics[0], one[0]
         secret_values.update({ctx["ics_token"], ctx["calendar_token"]})
-    ctx["html"] = page
+        secret_names.update({ctx["ics_token"]: "ics_token", ctx["calendar_token"]: "calendar_token"})
+    ctx["html"] = {"/settings": page}
 
 
 def internal_reads(table):
@@ -273,7 +288,9 @@ def internal_reads(table):
             continue
         path = fill(path, ctx)
         code, body = http("GET", BASE + path)
-        ctx["html"] += body.decode(errors="replace") if code == 200 and "/ics" not in path else ""
+        if code == 200 and "/ics" not in path:
+            key = path.split("?")[0]
+            ctx["html"][key] = ctx["html"].get(key, "") + body.decode(errors="replace")
         if not matches(row[0], code):
             bad.append(f"{path.split('?')[0]} {code}!={row[0]}")
     check(not bad, "internal reads match the access table", "; ".join(bad)[:300])
@@ -289,7 +306,7 @@ def backup_restore():
     code, _ = post("/settings/restore", {"password": ctx["backup_password"]}, {"backup_file": ("b.json", raw)})
     page = http("GET", BASE + "/settings")[1].decode()
     check(not ids or f'value="{ids[0]}"' in page, "restore brings the removed calendar back", f"status {code}")
-    ctx["html"] += page
+    ctx["html"]["/settings"] += page
 
 
 def tunnel(s):
@@ -343,9 +360,17 @@ def plaintext():
                    stdin="\n".join(values) + "\n", check_ok=False).stdout.split()
     check(not found, "no secret in /data or /secrets", f"{len(found)} file(s) contain one")
     where = {"container log": docker("logs", CONTAINER).stdout + docker("logs", CONTAINER).stderr,
-             "process arguments": ctx.get("ps", ""), "HTML responses": ctx.get("html", "")}
+             "process arguments": ctx.get("ps", "")}
     for name, text in where.items():
-        check(not any(v in text for v in values), f"no secret in the {name}", "a secret appears")
+        hits = sorted(secret_names.get(v, "unnamed") for v in values if v in text)
+        check(not hits, f"no secret in the {name}", "found: " + ", ".join(hits))
+    hits = []
+    for path, text in ctx.get("html", {}).items():
+        allowed = SETTINGS_PAGE_SHOWS if path == "/settings" else set()
+        hits += [f"{secret_names.get(v, 'unnamed')} in {path}" for v in values
+                 if v in text and secret_names.get(v) not in allowed]
+    check(not hits, "no secret in the HTML responses (feed addresses and e-mail only on /settings)",
+          "found: " + ", ".join(sorted(hits)))
 
 
 def cleanup():
