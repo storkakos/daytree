@@ -1,35 +1,28 @@
 """The homepage: its pages, its config and what it shows - events, weather, background photos and waste bins."""
-import hashlib
 import json
 import random
 import time
 import urllib.parse
 import urllib.request
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta, timezone
 
-import recurring_ical_events
-from cryptography.fernet import InvalidToken
 from flask import Blueprint, jsonify, render_template, request
-from icalendar import Calendar
 
 from daytree import VERSION, calendars
 from daytree.auth import is_public
 from daytree import settings as setting_rules
-from daytree.core import BACKGROUND_FILE, WASTE_FILE, read_encrypted
+from daytree.core import BACKGROUND_FILE
 from daytree.settings import DEFAULTS, LANGUAGES, SECRET_KEYS, effective_timezone, needs_setup, settings
 from daytree.i18n import _, hours, language
-from daytree.calendars import as_json, local_time, occurrences
-from daytree import status
+from daytree.calendars import as_json, occurrences
+from daytree import status, waste
 
 bp = Blueprint("display", __name__)
 
 SYSTEM_FONT = '-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif'
 FONT_NAMES = {"inter": "Inter", "nunito": "Nunito", "poppins": "Poppins", "lora": "Lora", "playfair": "Playfair Display"}
 FONTS = {key: FONT_NAMES.get(key) for key in setting_rules.choices("font_family")}     # None = the system font
-WASTE_MAX_BYTES = 2 * 1024 * 1024
-# First match in the lowercase collection name; the user can change every color in the settings
-WASTE_COLORS = (("bio", "#8b5a2b"), ("papier", "#2f6fde"), ("paper", "#2f6fde"), ("gelb", "#f2c40f"), ("plast", "#f2c40f"),
-                ("rest", "#6b7280"), ("glas", "#2e9e5b"), ("glass", "#2e9e5b"))
+WASTE_MAX_BYTES = waste.MAX_BYTES          # the limit lives in the Waste calendar module
 BACKGROUND_SECONDS = {"hour": 3600, "day": 86400, "fixed": float("inf")}
 WEATHER_TEXT = {
     "Clear sky": (0,),
@@ -93,7 +86,7 @@ def display_config():
         "weather": settings["weather_enabled"],
         "forecast": settings["weather_forecast"],
         "waste": settings["waste_enabled"],
-        "wasteStamp": waste_stamp(),
+        "wasteStamp": waste.stamp(),
         "backgroundType": settings["background_type"],
         "backgroundColor": settings["background_color"],
         "blur": settings["background_blur"],
@@ -155,50 +148,11 @@ def freshness():
 
 
 # ---------------------------------------------------------------- waste collection
-def waste_stamp():
-    """Changes with the file, colors and timing, so open homepages know when to redraw the bins. Reveals neither."""
-    modified = WASTE_FILE.stat().st_mtime if WASTE_FILE.exists() else 0
-    state = f"{modified}{sorted(settings['waste_colors'].items())}{settings['waste_day_before']}"
-    return hashlib.sha256(state.encode()).hexdigest()[:12]
-
-
-def waste_calendar():
-    try:
-        return Calendar.from_ical(read_encrypted(WASTE_FILE)["ics"])
-    except (OSError, InvalidToken, ValueError, KeyError):
-        return None
-
-
-def waste_types(calendar=None):
-    calendar = calendar or waste_calendar()
-    return sorted({str(event.get("SUMMARY", "")).strip() for event in calendar.walk("VEVENT")} - {""}) if calendar else []
-
-
-def waste_color(title):
-    if title in settings["waste_colors"]:
-        return settings["waste_colors"][title]
-    return next((color for word, color in WASTE_COLORS if word in title.lower()), "#9ca3af")
-
-
-def waste_days():
-    """The bins to show on today and the upcoming days after it, one entry per day."""
-    today = date.today()
-    early = timedelta(days=1 if settings["waste_day_before"] else 0)
-    count = settings["upcoming_days"] + 1
-    days = {today + timedelta(days=i): [] for i in range(count)}
-    calendar = waste_calendar()
-    for event in recurring_ical_events.of(calendar).between(today, today + timedelta(days=count) + early) if calendar else []:
-        start = local_time(event.decoded("DTSTART"))
-        day = (start.date() if isinstance(start, datetime) else start) - early
-        title = str(event.get("SUMMARY", "")).strip()
-        if day in days and title and title not in [item["title"] for item in days[day]]:
-            days[day].append({"title": title, "color": waste_color(title)})
-    return [{"date": day.isoformat(), "bins": bins} for day, bins in days.items()]
-
-
 @bp.get("/api/waste")
 def api_waste():
-    return jsonify(enabled=True, days=waste_days()) if settings["waste_enabled"] else jsonify(enabled=False)
+    if not settings["waste_enabled"]:
+        return jsonify(enabled=False)
+    return jsonify(enabled=True, days=waste.days(settings["upcoming_days"] + 1))
 
 
 # ---------------------------------------------------------------- background photos
