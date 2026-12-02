@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- Tooling: `tools/release_check.py` runs the real-app check before a release against a throwaway container and prints a result table (#153).
+
 ## [0.33.9] - 2026-12-01
 
 Internal clean-up of how stale events and sync notices are decided; the homepage note and the notices are unchanged.
