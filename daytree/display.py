@@ -1,51 +1,27 @@
 """The homepage: its pages, its config and what it shows - events, weather, background photos and waste bins."""
-import hashlib
-import json
-import random
 import time
 import urllib.parse
-import urllib.request
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta, timezone
 
-import recurring_ical_events
-from cryptography.fernet import InvalidToken
 from flask import Blueprint, jsonify, render_template, request
-from icalendar import Calendar
 
 from daytree import VERSION, calendars
 from daytree.auth import is_public
 from daytree import settings as setting_rules
-from daytree.core import BACKGROUND_FILE, WASTE_FILE, read_encrypted
 from daytree.settings import DEFAULTS, LANGUAGES, SECRET_KEYS, effective_timezone, needs_setup, settings
 from daytree.i18n import _, hours, language
-from daytree.calendars import as_json, local_time, occurrences
-from daytree import status
+from daytree.calendars import as_json, occurrences
+from daytree import background, network, status, waste, weather
 
 bp = Blueprint("display", __name__)
 
 SYSTEM_FONT = '-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif'
 FONT_NAMES = {"inter": "Inter", "nunito": "Nunito", "poppins": "Poppins", "lora": "Lora", "playfair": "Playfair Display"}
 FONTS = {key: FONT_NAMES.get(key) for key in setting_rules.choices("font_family")}     # None = the system font
-WASTE_MAX_BYTES = 2 * 1024 * 1024
-# First match in the lowercase collection name; the user can change every color in the settings
-WASTE_COLORS = (("bio", "#8b5a2b"), ("papier", "#2f6fde"), ("paper", "#2f6fde"), ("gelb", "#f2c40f"), ("plast", "#f2c40f"),
-                ("rest", "#6b7280"), ("glas", "#2e9e5b"), ("glass", "#2e9e5b"))
+WASTE_MAX_BYTES = waste.MAX_BYTES          # the limit lives in the Waste calendar module
 BACKGROUND_SECONDS = {"hour": 3600, "day": 86400, "fixed": float("inf")}
-WEATHER_TEXT = {
-    "Clear sky": (0,),
-    "Partly cloudy": (1, 2),
-    "Overcast": (3,),
-    "Fog": (45, 48),
-    "Drizzle": (51, 53, 55, 56, 57),
-    "Rain": (61, 63, 65, 66, 67, 80, 81, 82),
-    "Snow": (71, 73, 75, 77, 85, 86),
-    "Thunderstorm": (95, 96, 99),
-}
-WEATHER_ICONS = {       # names in static/weather-sprites.svg
-    "clearsky": (0,), "fewclouds": (1,), "brokenclouds": (2,), "overcastclouds": (3,), "mist": (45, 48),
-    "lightrain": (51, 53, 55, 56, 57), "rain": (61, 63, 65, 66, 67), "sunnyrain": (80, 81, 82),
-    "snow": (71, 73, 75, 77, 85, 86), "thunderstorm": (95, 96, 99),
-}
+WEATHER_TEXT = weather.TEXT          # the Weather lives in its own module
+WEATHER_ICONS = weather.ICONS
 
 
 def view():
@@ -93,7 +69,7 @@ def display_config():
         "weather": settings["weather_enabled"],
         "forecast": settings["weather_forecast"],
         "waste": settings["waste_enabled"],
-        "wasteStamp": waste_stamp(),
+        "wasteStamp": waste.stamp(),
         "backgroundType": settings["background_type"],
         "backgroundColor": settings["background_color"],
         "blur": settings["background_blur"],
@@ -155,57 +131,17 @@ def freshness():
 
 
 # ---------------------------------------------------------------- waste collection
-def waste_stamp():
-    """Changes with the file, colors and timing, so open homepages know when to redraw the bins. Reveals neither."""
-    modified = WASTE_FILE.stat().st_mtime if WASTE_FILE.exists() else 0
-    state = f"{modified}{sorted(settings['waste_colors'].items())}{settings['waste_day_before']}"
-    return hashlib.sha256(state.encode()).hexdigest()[:12]
-
-
-def waste_calendar():
-    try:
-        return Calendar.from_ical(read_encrypted(WASTE_FILE)["ics"])
-    except (OSError, InvalidToken, ValueError, KeyError):
-        return None
-
-
-def waste_types(calendar=None):
-    calendar = calendar or waste_calendar()
-    return sorted({str(event.get("SUMMARY", "")).strip() for event in calendar.walk("VEVENT")} - {""}) if calendar else []
-
-
-def waste_color(title):
-    if title in settings["waste_colors"]:
-        return settings["waste_colors"][title]
-    return next((color for word, color in WASTE_COLORS if word in title.lower()), "#9ca3af")
-
-
-def waste_days():
-    """The bins to show on today and the upcoming days after it, one entry per day."""
-    today = date.today()
-    early = timedelta(days=1 if settings["waste_day_before"] else 0)
-    count = settings["upcoming_days"] + 1
-    days = {today + timedelta(days=i): [] for i in range(count)}
-    calendar = waste_calendar()
-    for event in recurring_ical_events.of(calendar).between(today, today + timedelta(days=count) + early) if calendar else []:
-        start = local_time(event.decoded("DTSTART"))
-        day = (start.date() if isinstance(start, datetime) else start) - early
-        title = str(event.get("SUMMARY", "")).strip()
-        if day in days and title and title not in [item["title"] for item in days[day]]:
-            days[day].append({"title": title, "color": waste_color(title)})
-    return [{"date": day.isoformat(), "bins": bins} for day, bins in days.items()]
-
-
 @bp.get("/api/waste")
 def api_waste():
-    return jsonify(enabled=True, days=waste_days()) if settings["waste_enabled"] else jsonify(enabled=False)
+    if not settings["waste_enabled"]:
+        return jsonify(enabled=False)
+    return jsonify(enabled=True, days=waste.days(settings["upcoming_days"] + 1))
 
 
 # ---------------------------------------------------------------- background photos
 def fetch_json(url, headers=None):
-    """External lookups stay short: the homepage keeps its last values if a service is unreachable."""
-    with urllib.request.urlopen(urllib.request.Request(url, headers=headers or {}), timeout=8) as response:
-        return json.loads(response.read())
+    """The homepage's lookups go through the network adapter; tests can replace this name with a fake."""
+    return network.get_json(url, headers)
 
 
 def background_seconds():
@@ -213,83 +149,36 @@ def background_seconds():
     return settings["background_minutes"] * 60 if every == "custom" else BACKGROUND_SECONDS[every]
 
 
-def load_backgrounds():
-    try:
-        return json.loads(BACKGROUND_FILE.read_text())
-    except (OSError, ValueError):
-        return {}
-
-
-backgrounds = load_backgrounds()      # orientation -> {"url", "author", "link", "location", "fetched"}
-weather = {}
+backgrounds = background.photos       # the Background photo lives in its own module
+load_backgrounds = background.load
 
 
 def picsum_photo(orientation):
-    photos = fetch_json(f"https://picsum.photos/v2/list?page={random.randint(1, 30)}&limit=30")
-    wide = orientation == "landscape"
-    matching = [p for p in photos if (p["width"] >= p["height"]) == wide] or photos
-    photo = random.choice(matching)
-    size = "2560/1600" if wide else "1600/2560"
-    return {"url": f"https://picsum.photos/id/{photo['id']}/{size}", "author": photo["author"], "link": photo["url"], "location": ""}
+    return background.photo(orientation, fetch=fetch_json)
 
 
 @bp.get("/api/background")
 def api_background():
     orientation = "portrait" if request.args.get("orientation") == "portrait" else "landscape"
-    entry = backgrounds.get(orientation)
-    if not entry or time.time() - entry["fetched"] >= background_seconds():
-        try:
-            entry = {**picsum_photo(orientation), "fetched": time.time()}
-            backgrounds[orientation] = entry
-            BACKGROUND_FILE.write_text(json.dumps(backgrounds))
-        except Exception:  # noqa: BLE001
-            pass
+    entry = background.current(orientation, background_seconds(), time.time(), find=picsum_photo)
     if not entry:
         return jsonify(url=None)
-    return jsonify({k: entry[k] for k in ("url", "author", "link", "location")})
+    return jsonify(entry)
 
 
 @bp.post("/api/background/refresh")
 def api_background_refresh():
-    backgrounds.clear()
-    BACKGROUND_FILE.unlink(missing_ok=True)
+    background.refresh()
     return "", 204
 
 
 # ---------------------------------------------------------------- weather
+weather_icon = weather.icon
+
+
 def geocode(city):
-    """First match of a place name as (lat, lon, label), or None."""
-    query = urllib.parse.urlencode({"name": city, "count": 1, "language": language()})
-    results = fetch_json(f"https://geocoding-api.open-meteo.com/v1/search?{query}").get("results")
-    if not results:
-        return None
-    return results[0]["latitude"], results[0]["longitude"], results[0]["name"]
-
-
-def weather_icon(code, day=True):
-    name = next((icon for icon, codes in WEATHER_ICONS.items() if code in codes), "overcastclouds")
-    if name == "sunnyrain" and not day:
-        name = "rain"                # the sprite has no night version of this one
-    return f"weather-{'day' if day else 'night'}-{name}"
-
-
-def forecast(data):
-    """The next 10 hours and every day from an Open-Meteo answer. Times stay local to the place."""
-    now = data["current"].get("time", "")[:13]
-    hourly, daily = data.get("hourly", {}), data.get("daily", {})
-    hours = [
-        {"time": t, "temperature": round(value), "icon": weather_icon(code, bool(day))}
-        for t, value, code, day in zip(hourly.get("time", []), hourly.get("temperature_2m", []), hourly.get("weather_code", []),
-                                       hourly.get("is_day", [1] * len(hourly.get("time", []))))
-        if t[:13] >= now and value is not None
-    ]
-    days = [
-        {"date": d, "high": round(high), "low": round(low), "icon": weather_icon(code)}
-        for d, high, low, code in zip(daily.get("time", []), daily.get("temperature_2m_max", []),
-                                      daily.get("temperature_2m_min", []), daily.get("weather_code", []))
-        if high is not None and low is not None
-    ]
-    return {"hours": hours[:10], "days": days}
+    """First match of a place name as (lat, lon, label), or None. A failed lookup raises."""
+    return weather.geocode(city, language(), fetch=fetch_json)
 
 
 @bp.get("/api/weather")
@@ -297,22 +186,9 @@ def api_weather():
     lat, lon = settings["weather_lat"], settings["weather_lon"]
     if not settings["weather_enabled"] or lat is None:
         return jsonify(enabled=False)
-    if time.time() >= weather.get("expires", 0):
-        query = urllib.parse.urlencode({
-            "latitude": lat, "longitude": lon, "current": "temperature_2m,weather_code,is_day",
-            "hourly": "temperature_2m,weather_code,is_day", "daily": "weather_code,temperature_2m_max,temperature_2m_min",
-            "forecast_days": 15,         # today and the longest upcoming range
-            "temperature_unit": settings["weather_unit"], "timezone": "auto",
-        })
-        try:
-            data = fetch_json(f"https://api.open-meteo.com/v1/forecast?{query}")
-            current = data["current"]
-            weather.update(temperature=round(current["temperature_2m"]), code=current["weather_code"], expires=time.time() + 1800,
-                           day=bool(current.get("is_day", 1)), **forecast(data))
-        except Exception:  # noqa: BLE001
-            if "code" not in weather:
-                return jsonify(enabled=False)
-    text = next((t for t, codes in WEATHER_TEXT.items() if weather["code"] in codes), "Overcast")
-    return jsonify(enabled=True, temperature=weather["temperature"], text=_(text), city=settings["weather_city"],
-                   icon=weather_icon(weather["code"], weather["day"]),
-                   hours=weather["hours"], days=weather["days"][:settings["upcoming_days"]])
+    now = weather.current(lat, lon, settings["weather_unit"], time.time(), fetch=fetch_json)
+    if now is None:
+        return jsonify(enabled=False)
+    return jsonify(enabled=True, temperature=now["temperature"], text=_(weather.text(now["code"])), city=settings["weather_city"],
+                   icon=weather.icon(now["code"], now["day"]),
+                   hours=now["hours"], days=now["days"][:settings["upcoming_days"]])

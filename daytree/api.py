@@ -1,19 +1,15 @@
 """The JSON API for calendars, tasks and status, the health check and the ICS feed."""
-import secrets
-import threading
 from datetime import date, timedelta
 
 from flask import Blueprint, Response, abort, jsonify, redirect, request
 
-from daytree import calendars, sync, tunnel
+from daytree import calendars, sync, tasks, tunnel
 from daytree import status as sync_status
 from daytree.auth import token_ok
-from daytree.core import TASKS_FILE, read_encrypted, write_encrypted
 from daytree.settings import settings
 
 bp = Blueprint("api", __name__)
 
-_tasks_lock = threading.Lock()
 MAX_DAYS = 366                      # longest range /api/calendars/<id>/events answers in one go
 
 
@@ -46,25 +42,6 @@ def api_calendar_events(calendar_id):
 
 
 # ---------------------------------------------------------------- tasks
-def load_tasks():
-    if not TASKS_FILE.exists():
-        return []
-    return read_encrypted(TASKS_FILE)
-
-
-def _title(data):
-    title = str(data.get("title", "")).strip()
-    if not title or len(title) > 200:
-        abort(400)
-    return title
-
-
-def _done(data):
-    if not isinstance(data.get("done", False), bool):
-        abort(400)
-    return data.get("done", False)
-
-
 def _body():
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
@@ -72,70 +49,51 @@ def _body():
     return data
 
 
-def _change(task_id, update):
-    """Apply update(task) to one stored task and return it."""
-    with _tasks_lock:
-        tasks = load_tasks()
-        task = next((t for t in tasks if t["id"] == task_id), None)
-        if task is None:
-            abort(404)
-        update(task)
-        write_encrypted(TASKS_FILE, tasks)
-    return jsonify(task)
+def _task(command, *args, **fields):
+    """Run a Tasks command: a broken rule answers 400, a missing Task 404."""
+    try:
+        task = command(*args, **fields)
+    except tasks.TaskError:
+        abort(400)
+    if task is None:
+        abort(404)
+    return task
 
 
 @bp.get("/api/tasks")
 def api_tasks():
-    return jsonify(tasks=load_tasks())
+    return jsonify(tasks=tasks.all_tasks())
 
 
 @bp.post("/api/tasks")
 def api_task_add():
     data = _body()
-    task = {"id": secrets.token_hex(8), "title": _title(data), "done": _done(data)}
-    with _tasks_lock:
-        write_encrypted(TASKS_FILE, load_tasks() + [task])
-    return jsonify(task), 201
+    return jsonify(_task(tasks.add, data.get("title", ""), data.get("done", False))), 201
 
 
 @bp.get("/api/tasks/<task_id>")
 def api_task(task_id):
-    task = next((t for t in load_tasks() if t["id"] == task_id), None)
-    if task is None:
-        abort(404)
-    return jsonify(task)
+    return jsonify(_task(tasks.get, task_id))
 
 
 @bp.put("/api/tasks/<task_id>")
 def api_task_replace(task_id):
     """Replace title and done. A missing done means not done."""
     data = _body()
-    title, done = _title(data), _done(data)
-    return _change(task_id, lambda task: task.update(title=title, done=done))
+    return jsonify(_task(tasks.change, task_id, title=data.get("title", ""), done=data.get("done", False)))
 
 
 @bp.patch("/api/tasks/<task_id>")
 def api_task_update(task_id):
     """Change title, done or both."""
     data = _body()
-    new = {}
-    if "title" in data:
-        new["title"] = _title(data)
-    if "done" in data:
-        new["done"] = _done(data)
-    if not new:
-        abort(400)
-    return _change(task_id, lambda task: task.update(new))
+    return jsonify(_task(tasks.change, task_id, **{k: data[k] for k in ("title", "done") if k in data}))
 
 
 @bp.delete("/api/tasks/<task_id>")
 def api_task_delete(task_id):
-    with _tasks_lock:
-        tasks = load_tasks()
-        remaining = [t for t in tasks if t["id"] != task_id]
-        if len(remaining) == len(tasks):
-            abort(404)
-        write_encrypted(TASKS_FILE, remaining)
+    if not tasks.delete(task_id):
+        abort(404)
     return "", 204
 
 
@@ -143,17 +101,15 @@ def api_task_delete(task_id):
 @bp.post("/api/sync")
 def api_sync():
     """Start a sync without waiting for it. Always needs a read-write token (see auth.TOKEN_ONLY_PATHS)."""
-    if sync.lock.locked():
+    if not sync.request():
         return jsonify(running=True, started=False), 409
-    sync.reset_timer()
-    sync.start_in_background()
     return jsonify(running=True, started=True), 202
 
 
 # ---------------------------------------------------------------- status, health check, ICS feed
 @bp.route("/api/status")
 def status():
-    return jsonify({**sync_status.summary(), "running": sync.lock.locked(), "tunnel": tunnel.status["status"]})
+    return jsonify({**sync_status.summary(), "running": sync.running(), "tunnel": tunnel.status["status"]})
 
 
 @bp.get("/ping")

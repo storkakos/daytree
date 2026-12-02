@@ -4,11 +4,9 @@ from datetime import date, datetime
 from zoneinfo import available_timezones
 
 from flask import Blueprint, Response, abort, flash, jsonify, redirect, render_template, request, url_for
-from icalendar import Calendar
 
-from daytree import VERSION, auth, calendars, backup, display, notify, status, sync, tunnel
+from daytree import VERSION, auth, calendars, backup, display, notify, status, sync, timetree, tunnel, waste, weather
 from daytree import settings as setting_rules
-from daytree.core import WASTE_FILE, write_encrypted
 from daytree.settings import DEFAULT_TZ, LANGUAGES, PUBLIC_AREAS, SettingError, settings
 from daytree.i18n import _, hours
 
@@ -32,8 +30,7 @@ def ics_urls(path=None):
 
 @bp.post("/sync")
 def sync_now():
-    sync.reset_timer()
-    sync.start_in_background()
+    sync.request()
     return redirect(url_for("admin.settings_page"))
 
 
@@ -46,12 +43,12 @@ def _render_settings(**extra):
     local, pub = ics_urls()
     tokens = [{k: v for k, v in t.items() if k != "hash"} for t in settings["api_tokens"]]
     return render_template(
-        "settings.html", s=display.view(), state=status.summary(), running=sync.lock.locked(),
-        next_run=datetime.fromtimestamp(sync.next_due).strftime("%H:%M") if sync.next_due else None,
+        "settings.html", s=display.view(), state=status.summary(), running=sync.running(),
+        next_run=datetime.fromtimestamp(sync.next_due_at()).strftime("%H:%M") if sync.next_due_at() else None,
         intervals=[(m, hours(m)) for m in range(_interval.low, _interval.high + 1, _interval.step)],
         timezones=sorted(z for z in available_timezones() if z.startswith(TIMEZONE_REGIONS)),
         default_timezone=DEFAULT_TZ or "UTC", fonts=display.FONTS, version=VERSION,
-        waste=[(title, display.waste_color(title)) for title in display.waste_types()],
+        waste=[(title, waste.color(title)) for title in waste.types()],
         ics_local=local, ics_pub=pub, tunnel=tunnel.status, lock_enabled=auth.SETTINGS_LOCK, default_color=calendars.DEFAULT_COLOR,
         calendar_feeds={s["id"]: ics_urls(f"/ics/{s['id']}?token={s['token']}") for s in calendars.all_calendars()},
         source_states=status.summary().get("sources", {}), url_minutes=calendars.URL_MINUTES,
@@ -73,7 +70,7 @@ def settings_login():
         flash(_("Enter e-mail and password."), "err")
         return _back()
     try:
-        cals = sync.fetch_calendars(email, password)
+        cals = timetree.sign_in(email, password)
     except Exception as e:  # noqa: BLE001
         flash(_("Login failed: {error}").format(error=str(e)[:200]), "err")
         return _back()
@@ -117,10 +114,11 @@ def settings_save():
     if new_token:
         calendars.renew_tokens()
         flash(_("New token generated. Update the ICS URL in your calendar apps."), "ok")
-    sync.reset_timer()
     flash(_("Settings saved."), "ok")
     if request.form.get("sync_now"):
-        sync.start_in_background()
+        sync.request()
+    else:
+        sync.restart_interval()
     return _back()
 
 
@@ -168,9 +166,7 @@ def settings_sources():
     upload, url = request.files.get("file"), request.form.get("url", "").strip()
     try:
         if upload and upload.filename:
-            raw = upload.read(sync.MAX_SOURCE_BYTES + 1)
-            if len(raw) > sync.MAX_SOURCE_BYTES:
-                raise ValueError("The file is too large.")
+            raw = calendars.read_upload(upload)
             calendars.add_uploaded(name or upload.filename.rsplit(".", 1)[0][:60] or _("Calendar"), raw)
         elif url:
             calendars.add_subscribed(name, url, request.form.get("interval"))
@@ -222,7 +218,7 @@ def settings_display():
     except SettingError:
         abort(400)
     if clear_weather:
-        display.weather.clear()
+        weather.clear()
     if request.headers.get("X-Autosave"):
         return jsonify(message=message, weather_city=settings["weather_city"])
     flash(message, "ok")
@@ -233,34 +229,17 @@ def settings_display():
 def settings_waste():
     """Waste collection calendar: upload, remove, colors and whether the homepage shows it."""
     upload = request.files.get("waste_file")
-    enabled = bool(request.form.get("waste_enabled"))
-    removing = bool(request.form.get("remove"))
-    colors, day_before = dict(settings["waste_colors"]), bool(request.form.get("waste_day_before"))
-    if removing:
-        WASTE_FILE.unlink(missing_ok=True)
-        colors, day_before, enabled = {}, False, False
-    elif upload and upload.filename:
-        raw = upload.read(display.WASTE_MAX_BYTES + 1)
-        if len(raw) > display.WASTE_MAX_BYTES:
-            flash(_("The file is too large."), "err")
-            return redirect(url_for("admin.settings_page"))
-        text = raw.decode("utf-8-sig", "replace")
-        try:
-            valid = bool(display.waste_types(Calendar.from_ical(text)))
-        except ValueError:
-            valid = False
-        if not valid:
-            flash(_("The file is not a usable calendar."), "err")
-            return redirect(url_for("admin.settings_page"))
-        write_encrypted(WASTE_FILE, {"ics": text})
-        enabled = True
-    for index, title in enumerate(display.waste_types()):
-        color = request.form.get(f"waste_color_{index}", "")
-        if setting_rules.is_color(color):
-            colors[title] = color
-    if not removing:
-        day_before = bool(request.form.get("waste_day_before"))
-    setting_rules.change(waste_colors=colors, waste_enabled=enabled, waste_day_before=day_before)
+    try:
+        if request.form.get("remove"):
+            waste.remove()
+        else:
+            waste.update(enabled=bool(request.form.get("waste_enabled")),
+                         day_before=bool(request.form.get("waste_day_before")),
+                         color_at=lambda index: request.form.get(f"waste_color_{index}", ""),
+                         upload=upload.read(waste.MAX_BYTES + 1) if upload and upload.filename else None)
+    except waste.WasteError as error:
+        flash(_(str(error)), "err")
+        return redirect(url_for("admin.settings_page"))
     if request.headers.get("X-Autosave"):
         return jsonify(message=_("Settings saved."))
     flash(_("Settings saved."), "ok")
@@ -431,8 +410,8 @@ def settings_restore():
         return redirect(url_for("admin.settings_page"))
     backup.restore(content)
     auth.close_other_sessions()
-    display.weather.clear()
-    sync.reset_timer()
+    weather.clear()
+    sync.restart_interval()
     tunnel.restart.set()
     flash(_("Backup restored."), "ok")
     return redirect(url_for("admin.settings_page", updated=1))

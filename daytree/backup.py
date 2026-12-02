@@ -12,8 +12,7 @@ from datetime import datetime, timezone
 from cryptography.fernet import Fernet, InvalidToken
 from icalendar import Calendar
 
-from daytree import VERSION, calendars
-from daytree.core import TASKS_FILE, WASTE_FILE, read_encrypted, write_encrypted
+from daytree import VERSION, calendars, tasks, waste
 from daytree.settings import SettingError, apply_timezone, check_types, normalize, replace, settings
 
 FORMAT = "daytree-backup"
@@ -35,8 +34,8 @@ def export(password):
     """The backup file as bytes: a small readable header and the encrypted content."""
     content = {
         "settings": settings,
-        "tasks": read_encrypted(TASKS_FILE) if TASKS_FILE.exists() else [],
-        "waste": read_encrypted(WASTE_FILE)["ics"] if WASTE_FILE.exists() else None,
+        "tasks": tasks.all_tasks(),
+        "waste": waste.ics_text(),
         # TimeTree and URL calendars are fetched again; an uploaded file exists only here
         "calendars": {s["id"]: calendars.load(s["id"]) for s in calendars.uploaded()
                       if calendars.load(s["id"])},
@@ -81,18 +80,14 @@ def _checked(content):
         check_types(stored)
     except SettingError:
         raise BackupError("The backup is incomplete.")
-    tasks = content.get("tasks", [])
-    if not isinstance(tasks, list) or not all(
-            isinstance(t, dict) and isinstance(t.get("id"), str) and isinstance(t.get("title"), str)
-            and 0 < len(t["title"]) <= 200 and isinstance(t.get("done"), bool) for t in tasks):
+    try:
+        checked_tasks = tasks.check(content.get("tasks", []))
+    except tasks.TaskError:
         raise BackupError("The backup is incomplete.")
-    waste = content.get("waste")
-    if waste is not None:
-        try:
-            if not isinstance(waste, str) or not Calendar.from_ical(waste).walk("VEVENT"):
-                raise ValueError
-        except ValueError:
-            raise BackupError("The backup is incomplete.")
+    try:
+        checked_waste = waste.check(content.get("waste"))
+    except waste.WasteError:
+        raise BackupError("The backup is incomplete.")
     uploads = content.get("calendars", {})
     try:
         if not isinstance(uploads, dict):
@@ -103,8 +98,8 @@ def _checked(content):
                 raise ValueError
     except ValueError:
         raise BackupError("The backup is incomplete.")
-    return {"settings": stored, "tasks": [{"id": t["id"], "title": t["title"], "done": t["done"]} for t in tasks],
-            "waste": waste, "calendars": {k: {"ics": v["ics"], "colors": {str(a): str(b) for a, b in v.get("colors", {}).items()}}
+    return {"settings": stored, "tasks": checked_tasks,
+            "waste": checked_waste, "calendars": {k: {"ics": v["ics"], "colors": {str(a): str(b) for a, b in v.get("colors", {}).items()}}
                                           for k, v in uploads.items()}}
 
 
@@ -114,11 +109,8 @@ def restore(content):
     chosen = new.pop("calendars")
     replace(new)
     calendars.replace_all(chosen)       # saves the settings, drops the old Calendars with their data
-    write_encrypted(TASKS_FILE, content["tasks"])
-    if content["waste"] is None:
-        WASTE_FILE.unlink(missing_ok=True)
-    else:
-        write_encrypted(WASTE_FILE, {"ics": content["waste"]})
+    tasks.replace_all(content["tasks"])
+    waste.restore(content["waste"])
     for calendar in calendars.uploaded():
         if calendar["id"] in content["calendars"]:
             data = content["calendars"][calendar["id"]]

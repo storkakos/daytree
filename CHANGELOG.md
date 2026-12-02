@@ -7,6 +7,71 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.33.17] - 2026-12-02
+
+Dependency updates; the app is unchanged.
+
+### Changed
+
+- Updated gunicorn to 27.0.1 and icalendar to 7.3.2. Requirements are now compiled for the image's Python 3.15, so two packages only older Python versions need are no longer installed (#178).
+
+## [0.33.16] - 2026-12-02
+
+Internal clean-up of the TimeTree sign-in and export; signing in, the TimeTree offer and Syncs are unchanged.
+
+### Internal
+
+- Internal: a TimeTree module owns the sign-in, the TimeTree offer and the export, and is the only code that hands the TimeTree credentials to the exporter (through its environment only). The Sync code keeps running a Sync and the Fetch of Subscribed calendars; the settings page calls the TimeTree module for the sign-in (#171).
+
+## [0.33.15] - 2026-12-02
+
+Internal clean-up of how calendar data is stored; Syncs, uploads, Fetches and the feeds are unchanged.
+
+### Internal
+
+- Internal: the Calendars module turns raw calendar bytes into stored events. It checks, repairs (the ICS repair, unchanged) and stores them, and owns the upload size limit; the TimeTree export, uploads and Fetches hand it their bytes, and the Sync code no longer stores calendar bytes itself (#170).
+
+## [0.33.14] - 2026-12-02
+
+Internal clean-up of when a Sync runs; Sync now, the sync interval, restores and the sync API are unchanged.
+
+### Internal
+
+- Internal: the Sync module owns the Sync timing. Callers ask for a Sync (which restarts the interval and starts it unless one runs), whether one is running and when the next is due; whether a Sync is due is decided from a passed-in time, and the scheduler thread is a thin loop around it. The exporter and its timeout can be passed in, so the timeout path is now tested (#169).
+
+## [0.33.13] - 2026-12-02
+
+Internal clean-up of how the Background photo is kept; the homepage photo, the manual refresh and the background API are unchanged.
+
+### Internal
+
+- Internal: the Background photo has its own module, which owns the photos in memory, the stored photos file, when a new photo is fetched and the manual refresh, with the current time passed in and the network reached through the network adapter. Nothing is read from disk at import; the background routes only map HTTP (#168).
+
+## [0.33.12] - 2026-12-02
+
+Internal clean-up of how the Weather is looked up; the homepage weather, the weather settings and the weather API are unchanged.
+
+### Internal
+
+- Internal: the Weather has its own module, which owns the cache, its 30-minute expiry, the geocoding of the address and the forecast, with the current time passed in. Homepage lookups reach the network through one network adapter that tests replace with a fake; the weather route only maps HTTP (#167).
+
+## [0.33.11] - 2026-12-02
+
+Internal clean-up of how the Waste calendar is stored; the bins on the homepage, the waste settings and backups are unchanged.
+
+### Internal
+
+- Internal: the Waste calendar has its own module, the only code that writes the Waste calendar file. It checks an upload, owns the size limit, switches the display on after an upload and resets the waste settings on removal, and answers the homepage's questions; the settings page, the backup and the homepage call it (#166).
+
+## [0.33.10] - 2026-12-02
+
+Internal clean-up of how Tasks are stored; the homepage, the tasks API and backups are unchanged.
+
+### Internal
+
+- Internal: Tasks have their own module, the only code that writes the Tasks file. It holds the Task rules and the lock; the tasks API and the backup call it instead of repeating them (#165).
+- Tooling: `tools/release_check.py` runs the real-app check before a release against a throwaway container and prints a result table (#153).
+
 ## [0.33.9] - 2026-12-01
 
 Internal clean-up of how stale events and sync notices are decided; the homepage note and the notices are unchanged.
@@ -441,6 +506,14 @@ First public beta. Tested end to end with a real TimeTree account, a Cloudflare 
 - Behavior after a Cloudflare tunnel token is revoked has not been tested.
 
 [Unreleased]: https://github.com/storkakos/daytree/compare/v0.33.0...dev
+[0.33.17]: https://github.com/storkakos/daytree/compare/v0.33.16...v0.33.17
+[0.33.16]: https://github.com/storkakos/daytree/compare/v0.33.15...v0.33.16
+[0.33.15]: https://github.com/storkakos/daytree/compare/v0.33.14...v0.33.15
+[0.33.14]: https://github.com/storkakos/daytree/compare/v0.33.13...v0.33.14
+[0.33.13]: https://github.com/storkakos/daytree/compare/v0.33.12...v0.33.13
+[0.33.12]: https://github.com/storkakos/daytree/compare/v0.33.11...v0.33.12
+[0.33.11]: https://github.com/storkakos/daytree/compare/v0.33.10...v0.33.11
+[0.33.10]: https://github.com/storkakos/daytree/compare/v0.33.9...v0.33.10
 [0.33.9]: https://github.com/storkakos/daytree/compare/v0.33.8...v0.33.9
 [0.33.8]: https://github.com/storkakos/daytree/compare/v0.33.7...v0.33.8
 [0.33.7]: https://github.com/storkakos/daytree/compare/v0.33.6...v0.33.7
