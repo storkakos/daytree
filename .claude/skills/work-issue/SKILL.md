@@ -7,7 +7,7 @@ description: Work GitHub issues of this repo end to end in git worktrees with So
 
 For the **coordinating agent**. The issue agent itself follows `AGENTS.md` section 6; it does not read this skill.
 The rules (one issue per branch, merge into `dev` only when checks pass, `main` and releases only with the owner's
-approval, model routing) are in `AGENTS.md`. This skill only runs the steps.
+approval) are in `AGENTS.md`; model routing is in `docs/releases.md`. This skill only runs the steps.
 
 Script: `.claude/skills/work-issue/work-issue.sh`. Every subcommand takes `--dry-run` as the first argument after
 the subcommand: it prints the commands and runs none. Run it before the first real use in a session.
@@ -37,4 +37,4 @@ For a series, do the steps for the next issue only after `merge` of the previous
 
 ## Not covered
 
-Releases to `main` (needs the owner's approval, see `AGENTS.md` "Releases"). Running issues in parallel.
+Releases to `main` (needs the owner's approval, see `docs/releases.md`). Running issues in parallel.

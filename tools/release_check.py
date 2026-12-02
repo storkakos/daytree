@@ -11,7 +11,7 @@ repository, must have mode 600 and is JSON with these keys:
 
 Secrets are sent only in form posts from memory (never in argv), and every output line is checked so that no secret is
 printed. The expectations for the access checks are read from the TABLE in tests/test_access.py, so the access table
-stays in one place. Prints a result table (PASS / FAIL / NOT CHECKED) for AGENTS.md section 4. `--dry-run` lists the
+stays in one place. Prints a result table (PASS / FAIL / NOT CHECKED) for docs/verification.md. `--dry-run` lists the
 steps and starts nothing. The container, volumes and image are always removed at the end.
 """
 import ast
