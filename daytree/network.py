@@ -1,4 +1,4 @@
-"""The network adapter for homepage lookups (Weather, and the Background photo through the homepage): one place for the
+"""The network adapter for homepage lookups (Weather and the Background photo): one place for the
 short timeout. A lookup is a callable `fetch(url, headers=None)` that returns the decoded JSON answer or raises; the
 caller treats any error as "no answer" and fails quietly, without logging. Tests pass a fake callable instead of
 `get_json`. These lookups never use Bonjourr's own backend. No Flask."""
