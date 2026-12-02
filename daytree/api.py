@@ -101,17 +101,15 @@ def api_task_delete(task_id):
 @bp.post("/api/sync")
 def api_sync():
     """Start a sync without waiting for it. Always needs a read-write token (see auth.TOKEN_ONLY_PATHS)."""
-    if sync.lock.locked():
+    if not sync.request():
         return jsonify(running=True, started=False), 409
-    sync.reset_timer()
-    sync.start_in_background()
     return jsonify(running=True, started=True), 202
 
 
 # ---------------------------------------------------------------- status, health check, ICS feed
 @bp.route("/api/status")
 def status():
-    return jsonify({**sync_status.summary(), "running": sync.lock.locked(), "tunnel": tunnel.status["status"]})
+    return jsonify({**sync_status.summary(), "running": sync.running(), "tunnel": tunnel.status["status"]})
 
 
 @bp.get("/ping")

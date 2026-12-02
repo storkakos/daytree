@@ -7,6 +7,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.33.14] - 2026-12-02
+
+Internal clean-up of when a Sync runs; Sync now, the sync interval, restores and the sync API are unchanged.
+
+### Internal
+
+- Internal: the Sync module owns the Sync timing. Callers ask for a Sync (which restarts the interval and starts it unless one runs), whether one is running and when the next is due; whether a Sync is due is decided from a passed-in time, and the scheduler thread is a thin loop around it. The exporter and its timeout can be passed in, so the timeout path is now tested (#169).
+
 ## [0.33.13] - 2026-12-02
 
 Internal clean-up of how the Background photo is kept; the homepage photo, the manual refresh and the background API are unchanged.
@@ -474,6 +482,7 @@ First public beta. Tested end to end with a real TimeTree account, a Cloudflare 
 - Behavior after a Cloudflare tunnel token is revoked has not been tested.
 
 [Unreleased]: https://github.com/storkakos/daytree/compare/v0.33.0...dev
+[0.33.14]: https://github.com/storkakos/daytree/compare/v0.33.13...v0.33.14
 [0.33.13]: https://github.com/storkakos/daytree/compare/v0.33.12...v0.33.13
 [0.33.12]: https://github.com/storkakos/daytree/compare/v0.33.11...v0.33.12
 [0.33.11]: https://github.com/storkakos/daytree/compare/v0.33.10...v0.33.11

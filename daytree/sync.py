@@ -1,5 +1,10 @@
 """Fetching: the TimeTree export, calendars from files and URLs, the ICS repair and the scheduler. Fetched events go
-to the Calendars module to store."""
+to the Calendars module to store.
+
+The Sync timing lives here too: `request()` asks for a Sync (restarts the interval and starts it unless one runs),
+`running()` and `next_due_at()` answer the settings page and the API, and `due(now)` decides from a passed-in time.
+The scheduler thread is a thin loop around `tick(now)`. The exporter is reached through `run` (default
+`subprocess.run`) with a timeout that tests can pass in."""
 import os
 import re
 import subprocess
@@ -19,6 +24,8 @@ fetch_lock = threading.Lock()  # one URL fetch at a time
 
 lock = threading.Lock()          # one sync at a time
 next_due = 0.0
+EXPORT_TIMEOUT = 600             # seconds; the message below names it
+TIMEOUT_MESSAGE = "Timed out after 10 minutes"
 
 
 # ---------------------------------------------------------------- TimeTree
@@ -79,14 +86,14 @@ def event_colors(raw):
     return colors
 
 
-def _export(calendar, env):
+def _export(calendar, env, run, timeout):
     """Run timetree-exporter for one calendar and store it only on success. Returns None or the error."""
     tmp = DATA / "timetree.tmp.ics"
     tmp.unlink(missing_ok=True)
     try:
-        res = subprocess.run(
+        res = run(
             ["timetree-exporter", "-c", calendar["id"], "-o", str(tmp)],
-            env=env, capture_output=True, text=True, timeout=600, stdin=subprocess.DEVNULL,
+            env=env, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL,
         )
         if res.returncode == 0 and tmp.exists() and tmp.stat().st_size > 0:
             raw = tmp.read_bytes()
@@ -95,15 +102,17 @@ def _export(calendar, env):
         err = (res.stderr or res.stdout or "unknown error").strip().splitlines()[-3:]
         return " | ".join(err)
     except subprocess.TimeoutExpired:
-        return "Timed out after 10 minutes"
+        return TIMEOUT_MESSAGE
     except Exception as e:  # noqa: BLE001
         return str(e)
     finally:
         tmp.unlink(missing_ok=True)
 
 
-def run_sync():
-    """Export the selected TimeTree calendars one after the other. A calendar that fails keeps its last data."""
+def run_sync(run=None, timeout=EXPORT_TIMEOUT):
+    """Export the selected TimeTree calendars one after the other. A calendar that fails keeps its last data.
+    `run` replaces `subprocess.run` for the exporter, `timeout` its limit in seconds (tests pass both)."""
+    run = run or subprocess.run
     if not lock.acquire(blocking=False):
         return
     try:
@@ -118,7 +127,7 @@ def run_sync():
         env.pop("SECRET_KEY", None)
         errors = []
         for calendar in timetree_calendars:
-            error = _export(calendar, env)
+            error = _export(calendar, env, run, timeout)
             if error:
                 errors.append(f"{calendar['name']}: {error}" if len(timetree_calendars) > 1 else error)
         calendars.drop_missing()
@@ -193,25 +202,57 @@ def refresh_due(now=None):
             refresh(calendar)
 
 
+# ---------------------------------------------------------------- Sync timing
+def running():
+    """Whether a Sync is running now."""
+    return lock.locked()
+
+
+def next_due_at():
+    """When the next Sync is due (a timestamp), or None before the scheduler has started."""
+    return next_due or None
+
+
+def due(now):
+    """Whether a Sync is due at `now`."""
+    return now >= next_due
+
+
+def restart_interval(now=None):
+    """The next Sync is due one interval after `now`; a changed interval takes effect at once."""
+    global next_due
+    next_due = (now if now is not None else time.time()) + settings["interval_minutes"] * 60
+
+
+def request(now=None):
+    """Asks for a Sync: restarts the interval and starts a Sync in the background unless one is running. Returns
+    whether one was started."""
+    restart_interval(now)
+    if running():
+        return False
+    start_in_background()
+    return True
+
+
+def tick(now):
+    """One round of the scheduler: the Sync if it is due, then every due Fetch."""
+    if due(now):
+        restart_interval(now)
+        run_sync()
+    try:
+        refresh_due()  # the Sync may have taken minutes
+    except Exception:  # noqa: BLE001 - one broken calendar must not stop the scheduler
+        pass
+
+
 def scheduler():
-    """Every 10 s check whether the next sync is due; interval changes take effect immediately."""
+    """Every 10 s ask whether a Sync or Fetch is due; the first Sync runs right after the start."""
     global next_due
     time.sleep(3)
     next_due = time.time()
     while True:
-        if time.time() >= next_due:
-            next_due = time.time() + settings["interval_minutes"] * 60
-            run_sync()
-        try:
-            refresh_due()
-        except Exception:  # noqa: BLE001 - one broken calendar must not stop the scheduler
-            pass
+        tick(time.time())
         time.sleep(10)
-
-
-def reset_timer():
-    global next_due
-    next_due = time.time() + settings["interval_minutes"] * 60
 
 
 def start_in_background():
