@@ -237,9 +237,8 @@ against the access table) are scripted in `tools/release_check.py` and `tests/te
   worktree and the local branch once the pull request is merged.
 - The coordinating agent runs these steps (worktree, issue agent, waiting for checks, merge, closing, tag, cleanup)
   with the `work-issue` skill (`.claude/skills/work-issue/`). Issue agents do not need it.
-- A pull request into `dev` is merged as soon as its checks pass, so the owner can test it on the test box. Check that
-  every check reports success (`gh pr checks <n> --json state`) before merging; a piped or filtered watch command can
-  hide a failure. Merges into `main` and GitHub releases need the owner's approval.
+- A pull request into `dev` is merged as soon as its checks pass, so the owner can test it on the test box. GitHub requires
+  the checks `tests`, `image` and (into `dev`) `version` to pass before any merge into `dev` or `main`. Merges into `main` and GitHub releases need the owner's approval.
 - A pull request into `dev` does not close its issue, because `Closes #n` only works on the default branch. Close the
   issue by hand after the merge, naming the pull request.
 - If the machine has no git identity, commit and tag with the owner's GitHub noreply address passed per command
