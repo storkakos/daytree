@@ -5,7 +5,7 @@ from zoneinfo import available_timezones
 
 from flask import Blueprint, Response, abort, flash, jsonify, redirect, render_template, request, url_for
 
-from daytree import VERSION, auth, calendars, backup, display, notify, status, sync, tunnel, waste, weather
+from daytree import VERSION, auth, calendars, backup, display, notify, status, sync, timetree, tunnel, waste, weather
 from daytree import settings as setting_rules
 from daytree.settings import DEFAULT_TZ, LANGUAGES, PUBLIC_AREAS, SettingError, settings
 from daytree.i18n import _, hours
@@ -70,7 +70,7 @@ def settings_login():
         flash(_("Enter e-mail and password."), "err")
         return _back()
     try:
-        cals = sync.fetch_calendars(email, password)
+        cals = timetree.sign_in(email, password)
     except Exception as e:  # noqa: BLE001
         flash(_("Login failed: {error}").format(error=str(e)[:200]), "err")
         return _back()

@@ -1,18 +1,18 @@
-"""Fetching: the TimeTree export, the Fetch of Subscribed calendars and the scheduler. Fetched bytes go to the
-Calendars module, which repairs and stores them.
+"""Running a Sync, the Fetch of Subscribed calendars and the scheduler. A Sync exports the TimeTree calendars through
+the TimeTree module (`daytree/timetree.py`), which alone handles the credentials; fetched bytes go to the Calendars
+module, which repairs and stores them.
 
 The Sync timing lives here too: `request()` asks for a Sync (restarts the interval and starts it unless one runs),
 `running()` and `next_due_at()` answer the settings page and the API, and `due(now)` decides from a passed-in time.
 The scheduler thread is a thin loop around `tick(now)`. The exporter is reached through `run` (default
 `subprocess.run`) with a timeout that tests can pass in."""
-import os
 import subprocess
 import threading
 import time
 
 import requests
 
-from daytree import VERSION, calendars, notify, pages, status
+from daytree import VERSION, calendars, notify, pages, status, timetree
 from daytree.core import DATA
 from daytree.settings import effective_timezone, settings
 
@@ -20,68 +20,26 @@ fetch_lock = threading.Lock()  # one URL fetch at a time
 
 lock = threading.Lock()          # one sync at a time
 next_due = 0.0
-EXPORT_TIMEOUT = 600             # seconds; the message below names it
-TIMEOUT_MESSAGE = "Timed out after 10 minutes"
 
 
-# ---------------------------------------------------------------- TimeTree
-def fetch_calendars(email, password):
-    """Log in to TimeTree and list the active calendars (same API calls as the exporter uses)."""
-    from timetree_exporter.api.auth import login
-    from timetree_exporter.api.calendar import TimeTreeCalendar
-
-    session_id = login(email, password)
-    if not session_id:
-        raise RuntimeError("Login returned no session")
-    metas = TimeTreeCalendar(session_id).get_metadata()
-    return [
-        {"name": m.get("name") or "Unnamed", "code": m["alias_code"]}
-        for m in metas
-        if m.get("deactivated_at") is None and m.get("alias_code")
-    ]
-
-
-def _export(calendar, env, run, timeout):
-    """Run timetree-exporter for one calendar and store it only on success. Returns None or the error."""
-    tmp = DATA / "timetree.tmp.ics"
-    tmp.unlink(missing_ok=True)
-    try:
-        res = run(
-            ["timetree-exporter", "-c", calendar["id"], "-o", str(tmp)],
-            env=env, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL,
-        )
-        if res.returncode == 0 and tmp.exists() and tmp.stat().st_size > 0:
-            calendars.store(calendar, tmp.read_bytes(), check=False)
-            return None
-        err = (res.stderr or res.stdout or "unknown error").strip().splitlines()[-3:]
-        return " | ".join(err)
-    except subprocess.TimeoutExpired:
-        return TIMEOUT_MESSAGE
-    except Exception as e:  # noqa: BLE001
-        return str(e)
-    finally:
-        tmp.unlink(missing_ok=True)
-
-
-def run_sync(run=None, timeout=EXPORT_TIMEOUT):
-    """Export the selected TimeTree calendars one after the other. A calendar that fails keeps its last data.
-    `run` replaces `subprocess.run` for the exporter, `timeout` its limit in seconds (tests pass both)."""
+# ---------------------------------------------------------------- Sync
+def run_sync(run=None, timeout=timetree.EXPORT_TIMEOUT):
+    """Export the selected TimeTree calendars one after the other through the TimeTree module. A calendar that fails
+    keeps its last data. `run` replaces `subprocess.run` for the exporter, `timeout` its limit in seconds (tests pass
+    both)."""
     run = run or subprocess.run
     if not lock.acquire(blocking=False):
         return
     try:
         DATA.mkdir(parents=True, exist_ok=True)
         status.started()
-        s, timetree_calendars = settings, calendars.timetree()
-        if not s["email"] or not s["password"] or not timetree_calendars:
+        if not timetree.ready():
             status.record(False, "Please configure credentials and calendar under Settings")
             return
-        # Credentials go to the child process via its environment only - never argv, never disk.
-        env = {**os.environ, "TIMETREE_EMAIL": s["email"], "TIMETREE_PASSWORD": s["password"]}
-        env.pop("SECRET_KEY", None)
+        timetree_calendars = calendars.timetree()
         errors = []
         for calendar in timetree_calendars:
-            error = _export(calendar, env, run, timeout)
+            error = timetree.export(calendar, run=run, timeout=timeout)
             if error:
                 errors.append(f"{calendar['name']}: {error}" if len(timetree_calendars) > 1 else error)
         calendars.drop_missing()
