@@ -102,6 +102,7 @@ Cloudflare tunnel ──► :8080 (Cf-* hdrs) ├─► gunicorn (1 worker, 4 th
 | `tests/`, `pytest.ini` | pytest suite (no network/Docker). `test_access.py` holds the access table. File modes and the fake `cloudflared` need Linux; those tests are skipped on Windows. |
 | `.claude/skills/work-issue/` | Skill and `work-issue.sh` for the coordinating agent: start an issue agent in a worktree, merge its pull request after green checks, close the issue, tag, clean up. Tooling only. |
 | `tools/check_version.py` | CI check that shipped code raises `VERSION` and has a changelog section; stdlib only. |
+| `tools/release_check.py` | The real-app check before a release (section 6, Releases): builds the throwaway container, drives sign-in, calendars, forms, backup, the tunnel and every shared area against the access table in `tests/test_access.py`, searches for plaintext secrets and prints a result table for section 4. Secrets come from the JSON file named by `DAYTREE_TEST_SECRETS` (outside the repo, mode 600). `--dry-run` lists the steps. Not run in CI; stdlib and Docker only. |
 | `tests/port_check.py` | Checks internal/public port detection against the running container. Prints `ALL OK`. |
 | `.env.example` | Only `PORT` and an optional `SECRET_KEY`. **No credentials belong in env files.** |
 
@@ -409,7 +410,7 @@ dependencies give. After a change, update section 4 of this file with what you a
   `git tag -a vx.y.z -m "Release x.y.z"`.
 - `dev` goes into `main` only when the owner says so. Then:
   1. Run `pytest`, and check `README.md` and `CHANGELOG.md` against the app.
-  2. Check the real app in the throwaway container: every change since the last GitHub release, sign-in and sync,
+  2. Check the real app in the throwaway container (`DAYTREE_TEST_SECRETS=<file> python tools/release_check.py` does most of it): every change since the last GitHub release, sign-in and sync,
      the calendars, the homepage and `/kiosk`, the feeds with their tokens, backup and restore, and that no secret
      appears in plaintext in `/data`, `/secrets` or the logs. Also start the Cloudflare tunnel with the owner's test
      token and hostname: the status reaches connected, each shared area (none, `ics`, `homepage`, `api`) answers from
