@@ -1,13 +1,16 @@
 """What a Calendar is: its defaults, kinds and id rule, creating one, normalizing stored Calendars, and the questions
 the rest of the app asks about them. A Calendar is a dict in settings["calendars"]; code outside this module asks it
 which Calendars are TimeTree, uploaded, subscribed, on the homepage or in the Combined feed instead of checking
-kind or flags itself. Templates may still read kind for display."""
+kind or flags itself. Templates may still read kind for display.
+
+Bytes become a Calendar's stored events only here: `store()` checks them, repairs them (`fix_ics()`) and saves them
+with their TimeTree colors. The upload size limit (`MAX_BYTES`, `read_upload()`) is owned here too."""
 import hmac
 import json
 import re
 import secrets
 import urllib.parse
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 import recurring_ical_events
 from cryptography.fernet import InvalidToken
@@ -19,6 +22,7 @@ DEFAULTS = {"color": "", "feed": True, "homepage": True, "tag": False}
 DEFAULT_COLOR = "#8e8e93"       # what the color picker shows for a Calendar without a color of its own
 HEX_COLOR = re.compile(r"#[0-9a-fA-F]{6}")
 URL_MINUTES = 360               # how often a Subscribed calendar is fetched unless chosen otherwise
+MAX_BYTES = 5 * 1024 * 1024     # the largest uploaded or fetched calendar
 
 
 def _core():
@@ -105,12 +109,19 @@ def choose_timetree(offer, codes):
     drop_missing()
 
 
+def read_upload(stream):
+    """The bytes of an uploaded file, at most MAX_BYTES. Raises ValueError if it is larger."""
+    raw = stream.read(MAX_BYTES + 1)
+    if len(raw) > MAX_BYTES:
+        raise ValueError("The file is too large.")
+    return raw
+
+
 def add_uploaded(name, raw):
     """Adds an Uploaded calendar from the bytes of an .ics file. Raises ValueError if it is not a calendar."""
-    from daytree import sync
     calendar = new("file", name)
     try:
-        sync.store_calendar(calendar, raw)
+        store(calendar, raw)
     except ValueError:
         drop_missing()                  # a half-stored calendar does not stay
         raise
@@ -233,6 +244,59 @@ def normalize(s):
 
 
 # ---------------------------------------------------------------- stored events
+_ALLDAY_RE = re.compile(
+    rb"^(DTSTART|DTEND|EXDATE|RDATE|RECURRENCE-ID)(?![^:\r\n]*VALUE=)([^:\r\n]*):(\d{8}(?:,\d{8})*)(?=\r?$)", re.M
+)
+
+
+def fix_ics(raw, name=""):
+    """Repair defects in the exporter's output: all-day dates lack VALUE=DATE (invalid per RFC 5545), and
+    VTIMEZONE only covers the stored start dates, so recurrences miss daylight saving time. Also adds the
+    headers calendar subscriptions expect and drops COLOR, which strict RFC 5545 parsers do not know."""
+    raw = _ALLDAY_RE.sub(rb"\1\2;VALUE=DATE:\3", raw)
+    try:
+        cal = Calendar.from_ical(raw)
+        cal.subcomponents = [c for c in cal.subcomponents if c.name != "VTIMEZONE"]
+        starts = [e.decoded("DTSTART") for e in cal.walk("VEVENT")]
+        dates = [s.date() if isinstance(s, datetime) else s for s in starts]
+        last = date.today() + timedelta(days=3650)
+        cal.add_missing_timezones(min(dates, default=date.today()) - timedelta(days=1), last)
+        for tz in cal.walk("VTIMEZONE"):
+            tz.pop("COMMENT", None)
+        for event in cal.walk("VEVENT"):
+            event.pop("COLOR", None)
+        cal["CALSCALE"] = "GREGORIAN"
+        cal["METHOD"] = "PUBLISH"
+        if name:
+            cal["X-WR-CALNAME"] = name
+        return cal.to_ical()
+    except Exception:  # noqa: BLE001
+        return raw
+
+
+def event_colors(raw):
+    """TimeTree colors by event UID. The published feed has no COLOR, so the homepage keeps them separately."""
+    colors = {}
+    for block in raw.replace(b"\r\n ", b"").decode("utf-8", "replace").split("BEGIN:VEVENT")[1:]:
+        uid = re.search(r"^UID:(.+?)\r?$", block, re.M)
+        color = re.search(r"^COLOR:(#[0-9a-fA-F]{6})\r?$", block, re.M)
+        if uid and color:
+            colors[uid.group(1)] = color.group(1)
+    return colors
+
+
+def store(calendar, raw, check=True):
+    """Repairs the raw iCalendar bytes of a Calendar and stores them, replacing its old events. With check, raises
+    ValueError first if the bytes are not a calendar (uploads and Fetches); the TimeTree export is stored as it comes."""
+    if check:
+        try:
+            if Calendar.from_ical(raw.decode("utf-8-sig", "replace")).name != "VCALENDAR":
+                raise ValueError
+        except ValueError:
+            raise ValueError("The file is not a usable calendar.")
+    save(calendar["id"], fix_ics(raw, calendar["name"]).decode("utf-8", "replace"), event_colors(raw))
+
+
 def load(calendar_id):
     """The stored data of one Calendar: {"ics": text, "colors": {uid: color}}, or None."""
     core = _core()

@@ -11,7 +11,7 @@ Moved out of `AGENTS.md` section 3. Read it before touching the TimeTree export,
   - Accounts without an e-mail/password (Google/Apple-only login) cannot log in.
   - Upstream warns about rate limiting and API breakage; keep the minimum interval conservative.
   - Version 1.0.0 writes all-day dates without `VALUE=DATE` and a VTIMEZONE that only covers the stored
-    start dates. `fix_ics()` in `daytree/sync.py` repairs both after every export and also adds `CALSCALE`, `METHOD`
+    start dates. `fix_ics()` in `daytree/calendars.py` repairs both after every export and also adds `CALSCALE`, `METHOD`
     and `X-WR-CALNAME` and removes `COLOR`. Keep the header changes when upstream fixes the defects.
 - Every `/ics`, `/ics/<id>` and `/calendar.ics` request is logged with method, status and user agent, never with the query string.
 - `cloudflared` official image: binary at `/usr/local/bin/cloudflared`, built with `CGO_ENABLED=0`

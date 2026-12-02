@@ -41,7 +41,7 @@ def test_occurrences(calendar):
 
 def test_event_colors(calendar):
     raw = b"BEGIN:VEVENT\r\nUID:long-\r\n id\r\nCOLOR:#47b2f7\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:2\r\nCOLOR:red\r\nEND:VEVENT\r\n"
-    assert sync.event_colors(raw) == {"long-id": "#47b2f7"}
+    assert calendars.event_colors(raw) == {"long-id": "#47b2f7"}
     calendars.save("fam123", calendars.load("fam123")["ics"], {"1": "#e73b3b"})
     events = calendars.occurrences(TODAY, TODAY + timedelta(days=61))
     assert next(e for e in events if e["title"] == "AllDay")["color"] == "#e73b3b"
@@ -74,11 +74,30 @@ def test_fix_ics():
         "DTEND;TZID=Europe/Berlin:20261120T140000", "RRULE:FREQ=WEEKLY", "END:VEVENT",
         "END:VCALENDAR", "",
     ]).encode()
-    fixed = sync.fix_ics(broken).replace(b"\r\n ", b"")
+    fixed = calendars.fix_ics(broken).replace(b"\r\n ", b"")
     for line in (b"DTSTART;VALUE=DATE:20261203\r\n", b"DTEND;VALUE=DATE:20261204\r\n", b"EXDATE;VALUE=DATE:20261231\r\n",
                  b"DTSTART;VALUE=DATE:20261205\r\n", b"DTSTART;TZID=Europe/Berlin:20261120T130000\r\n",
                  b"CALSCALE:GREGORIAN\r\n", b"METHOD:PUBLISH\r\n"):
         assert line in fixed, line
     assert b"VALUE=DATE;VALUE=DATE" not in fixed and fixed.count(b"BEGIN:VTIMEZONE") == 1 and b"BEGIN:DAYLIGHT" in fixed
     assert b"COLOR" not in fixed and b"COMMENT" not in fixed and fixed.count(b"\n") == fixed.count(b"\r\n")
-    assert sync.fix_ics(b"not an ics") == b"not an ics"                       # unreadable input is passed through
+    assert calendars.fix_ics(b"not an ics") == b"not an ics"                       # unreadable input is passed through
+
+
+def test_store_repairs_and_keeps_colors():
+    """Bytes become stored events through the Calendars module: repaired exactly like fix_ics, TimeTree colors kept."""
+    raw = "\r\n".join([
+        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//test//EN",
+        "BEGIN:VEVENT", "UID:a", "DTSTAMP:20261101T114329Z", "DTSTART:20261203", "COLOR:#47b2f7", "END:VEVENT",
+        "END:VCALENDAR", "",
+    ]).encode()
+    calendar = calendars.new("file", "Family", "store1")
+    calendars.store(calendar, raw)
+    stored = calendars.load("store1")
+    assert stored["ics"].encode() == calendars.fix_ics(raw, "Family")
+    assert stored["colors"] == {"a": "#47b2f7"}
+    with pytest.raises(ValueError):
+        calendars.store(calendars.new("file", "Broken", "store2"), b"not a calendar")
+    assert calendars.load("store2") is None
+    calendars.store(calendars.new("timetree", "Unchecked", "store3"), b"not a calendar", check=False)
+    assert calendars.load("store3")["ics"] == "not a calendar"

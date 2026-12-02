@@ -7,6 +7,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.33.15] - 2026-12-02
+
+Internal clean-up of how calendar data is stored; Syncs, uploads, Fetches and the feeds are unchanged.
+
+### Internal
+
+- Internal: the Calendars module turns raw calendar bytes into stored events. It checks, repairs (the ICS repair, unchanged) and stores them, and owns the upload size limit; the TimeTree export, uploads and Fetches hand it their bytes, and the Sync code no longer stores calendar bytes itself (#170).
+
 ## [0.33.14] - 2026-12-02
 
 Internal clean-up of when a Sync runs; Sync now, the sync interval, restores and the sync API are unchanged.
@@ -482,6 +490,7 @@ First public beta. Tested end to end with a real TimeTree account, a Cloudflare 
 - Behavior after a Cloudflare tunnel token is revoked has not been tested.
 
 [Unreleased]: https://github.com/storkakos/daytree/compare/v0.33.0...dev
+[0.33.15]: https://github.com/storkakos/daytree/compare/v0.33.14...v0.33.15
 [0.33.14]: https://github.com/storkakos/daytree/compare/v0.33.13...v0.33.14
 [0.33.13]: https://github.com/storkakos/daytree/compare/v0.33.12...v0.33.13
 [0.33.12]: https://github.com/storkakos/daytree/compare/v0.33.11...v0.33.12
