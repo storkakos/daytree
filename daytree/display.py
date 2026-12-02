@@ -1,6 +1,4 @@
 """The homepage: its pages, its config and what it shows - events, weather, background photos and waste bins."""
-import json
-import random
 import time
 import urllib.parse
 from datetime import date, timedelta, timezone
@@ -10,11 +8,10 @@ from flask import Blueprint, jsonify, render_template, request
 from daytree import VERSION, calendars
 from daytree.auth import is_public
 from daytree import settings as setting_rules
-from daytree.core import BACKGROUND_FILE
 from daytree.settings import DEFAULTS, LANGUAGES, SECRET_KEYS, effective_timezone, needs_setup, settings
 from daytree.i18n import _, hours, language
 from daytree.calendars import as_json, occurrences
-from daytree import network, status, waste, weather
+from daytree import background, network, status, waste, weather
 
 bp = Blueprint("display", __name__)
 
@@ -152,45 +149,26 @@ def background_seconds():
     return settings["background_minutes"] * 60 if every == "custom" else BACKGROUND_SECONDS[every]
 
 
-def load_backgrounds():
-    try:
-        return json.loads(BACKGROUND_FILE.read_text())
-    except (OSError, ValueError):
-        return {}
-
-
-backgrounds = load_backgrounds()      # orientation -> {"url", "author", "link", "location", "fetched"}
+backgrounds = background.photos       # the Background photo lives in its own module
+load_backgrounds = background.load
 
 
 def picsum_photo(orientation):
-    photos = fetch_json(f"https://picsum.photos/v2/list?page={random.randint(1, 30)}&limit=30")
-    wide = orientation == "landscape"
-    matching = [p for p in photos if (p["width"] >= p["height"]) == wide] or photos
-    photo = random.choice(matching)
-    size = "2560/1600" if wide else "1600/2560"
-    return {"url": f"https://picsum.photos/id/{photo['id']}/{size}", "author": photo["author"], "link": photo["url"], "location": ""}
+    return background.photo(orientation, fetch=fetch_json)
 
 
 @bp.get("/api/background")
 def api_background():
     orientation = "portrait" if request.args.get("orientation") == "portrait" else "landscape"
-    entry = backgrounds.get(orientation)
-    if not entry or time.time() - entry["fetched"] >= background_seconds():
-        try:
-            entry = {**picsum_photo(orientation), "fetched": time.time()}
-            backgrounds[orientation] = entry
-            BACKGROUND_FILE.write_text(json.dumps(backgrounds))
-        except Exception:  # noqa: BLE001
-            pass
+    entry = background.current(orientation, background_seconds(), time.time(), find=picsum_photo)
     if not entry:
         return jsonify(url=None)
-    return jsonify({k: entry[k] for k in ("url", "author", "link", "location")})
+    return jsonify(entry)
 
 
 @bp.post("/api/background/refresh")
 def api_background_refresh():
-    backgrounds.clear()
-    BACKGROUND_FILE.unlink(missing_ok=True)
+    background.refresh()
     return "", 204
 
 

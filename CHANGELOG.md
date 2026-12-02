@@ -7,6 +7,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.33.13] - 2026-12-02
+
+Internal clean-up of how the Background photo is kept; the homepage photo, the manual refresh and the background API are unchanged.
+
+### Internal
+
+- Internal: the Background photo has its own module, which owns the photos in memory, the stored photos file, when a new photo is fetched and the manual refresh, with the current time passed in and the network reached through the network adapter. Nothing is read from disk at import; the background routes only map HTTP (#168).
+
 ## [0.33.12] - 2026-12-02
 
 Internal clean-up of how the Weather is looked up; the homepage weather, the weather settings and the weather API are unchanged.
@@ -466,6 +474,7 @@ First public beta. Tested end to end with a real TimeTree account, a Cloudflare 
 - Behavior after a Cloudflare tunnel token is revoked has not been tested.
 
 [Unreleased]: https://github.com/storkakos/daytree/compare/v0.33.0...dev
+[0.33.13]: https://github.com/storkakos/daytree/compare/v0.33.12...v0.33.13
 [0.33.12]: https://github.com/storkakos/daytree/compare/v0.33.11...v0.33.12
 [0.33.11]: https://github.com/storkakos/daytree/compare/v0.33.10...v0.33.11
 [0.33.10]: https://github.com/storkakos/daytree/compare/v0.33.9...v0.33.10
