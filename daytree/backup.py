@@ -12,8 +12,7 @@ from datetime import datetime, timezone
 from cryptography.fernet import Fernet, InvalidToken
 from icalendar import Calendar
 
-from daytree import VERSION, calendars, tasks
-from daytree.core import WASTE_FILE, read_encrypted, write_encrypted
+from daytree import VERSION, calendars, tasks, waste
 from daytree.settings import SettingError, apply_timezone, check_types, normalize, replace, settings
 
 FORMAT = "daytree-backup"
@@ -36,7 +35,7 @@ def export(password):
     content = {
         "settings": settings,
         "tasks": tasks.all_tasks(),
-        "waste": read_encrypted(WASTE_FILE)["ics"] if WASTE_FILE.exists() else None,
+        "waste": waste.ics_text(),
         # TimeTree and URL calendars are fetched again; an uploaded file exists only here
         "calendars": {s["id"]: calendars.load(s["id"]) for s in calendars.uploaded()
                       if calendars.load(s["id"])},
@@ -85,13 +84,10 @@ def _checked(content):
         checked_tasks = tasks.check(content.get("tasks", []))
     except tasks.TaskError:
         raise BackupError("The backup is incomplete.")
-    waste = content.get("waste")
-    if waste is not None:
-        try:
-            if not isinstance(waste, str) or not Calendar.from_ical(waste).walk("VEVENT"):
-                raise ValueError
-        except ValueError:
-            raise BackupError("The backup is incomplete.")
+    try:
+        checked_waste = waste.check(content.get("waste"))
+    except waste.WasteError:
+        raise BackupError("The backup is incomplete.")
     uploads = content.get("calendars", {})
     try:
         if not isinstance(uploads, dict):
@@ -103,7 +99,7 @@ def _checked(content):
     except ValueError:
         raise BackupError("The backup is incomplete.")
     return {"settings": stored, "tasks": checked_tasks,
-            "waste": waste, "calendars": {k: {"ics": v["ics"], "colors": {str(a): str(b) for a, b in v.get("colors", {}).items()}}
+            "waste": checked_waste, "calendars": {k: {"ics": v["ics"], "colors": {str(a): str(b) for a, b in v.get("colors", {}).items()}}
                                           for k, v in uploads.items()}}
 
 
@@ -114,10 +110,7 @@ def restore(content):
     replace(new)
     calendars.replace_all(chosen)       # saves the settings, drops the old Calendars with their data
     tasks.replace_all(content["tasks"])
-    if content["waste"] is None:
-        WASTE_FILE.unlink(missing_ok=True)
-    else:
-        write_encrypted(WASTE_FILE, {"ics": content["waste"]})
+    waste.restore(content["waste"])
     for calendar in calendars.uploaded():
         if calendar["id"] in content["calendars"]:
             data = content["calendars"][calendar["id"]]

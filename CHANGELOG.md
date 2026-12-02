@@ -7,6 +7,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.33.11] - 2026-12-02
+
+Internal clean-up of how the Waste calendar is stored; the bins on the homepage, the waste settings and backups are unchanged.
+
+### Internal
+
+- Internal: the Waste calendar has its own module, the only code that writes the Waste calendar file. It checks an upload, owns the size limit, switches the display on after an upload and resets the waste settings on removal, and answers the homepage's questions; the settings page, the backup and the homepage call it (#166).
+
 ## [0.33.10] - 2026-12-02
 
 Internal clean-up of how Tasks are stored; the homepage, the tasks API and backups are unchanged.
@@ -450,6 +458,7 @@ First public beta. Tested end to end with a real TimeTree account, a Cloudflare 
 - Behavior after a Cloudflare tunnel token is revoked has not been tested.
 
 [Unreleased]: https://github.com/storkakos/daytree/compare/v0.33.0...dev
+[0.33.11]: https://github.com/storkakos/daytree/compare/v0.33.10...v0.33.11
 [0.33.10]: https://github.com/storkakos/daytree/compare/v0.33.9...v0.33.10
 [0.33.9]: https://github.com/storkakos/daytree/compare/v0.33.8...v0.33.9
 [0.33.8]: https://github.com/storkakos/daytree/compare/v0.33.7...v0.33.8
