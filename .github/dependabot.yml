@@ -5,15 +5,27 @@ updates:
     target-branch: dev
     schedule:
       interval: weekly
+    commit-message:
+      prefix: "#176"
+    groups:
+      pip:
+        patterns: ["*"]
 
   - package-ecosystem: docker
     directory: /
     target-branch: dev
     schedule:
       interval: weekly
+    commit-message:
+      prefix: "#176"
 
   - package-ecosystem: github-actions
     directory: /
     target-branch: dev
     schedule:
       interval: weekly
+    commit-message:
+      prefix: "#176"
+    groups:
+      actions:
+        patterns: ["*"]
