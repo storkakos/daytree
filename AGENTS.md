@@ -100,6 +100,7 @@ Cloudflare tunnel ──► :8080 (Cf-* hdrs) ├─► gunicorn (1 worker, 4 th
 | `.github/` | Tests on every pull request, Dependabot updates against `dev`, and `publish.yml`: on a published GitHub release, the image for amd64 and arm64 goes to `ghcr.io/storkakos/daytree` as `x.y.z`, `x.y` and `latest`. |
 | `static/` | Logo, favicon, home screen icons, `manifest.json` (app install for `/` only; `icon-192.png` is the logo scaled down) and weather icons (`weather-sprites.svg`, from Bonjourr). No service worker: no offline mode on purpose. |
 | `tests/`, `pytest.ini` | pytest suite (no network/Docker). `test_access.py` holds the access table. File modes and the fake `cloudflared` need Linux; those tests are skipped on Windows. |
+| `tools/check_version.py` | CI check that shipped code raises `VERSION` and has a changelog section; stdlib only. |
 | `tests/port_check.py` | Checks internal/public port detection against the running container. Prints `ALL OK`. |
 | `.env.example` | Only `PORT` and an optional `SECRET_KEY`. **No credentials belong in env files.** |
 
@@ -390,6 +391,9 @@ dependencies give. After a change, update section 4 of this file with what you a
   (`x.x.+`), new functions the middle number (`x.+.x`) and very large changes the first number (`+.x.x`). Changes to
   tests, CI or docs only raise nothing; their notes, if any, wait under `Unreleased` for the next version. Refactoring
   gets a short line starting with `Internal:` in the changelog, saying that nothing visible changes.
+- CI checks this on pull requests into `dev` (`tools/check_version.py`; run `python tools/check_version.py origin/dev`
+  locally): shipped code (`daytree/`, `templates/`, `static/`, `app.py`, `Dockerfile`, `requirements.txt`) needs a higher
+  `VERSION` and a changelog section for it.
 - Raise the version even when no GitHub release follows yet, so `dev` can be several versions ahead of the release
   running in production. Each of those versions gets its own changelog section and tag; the next GitHub release
   collects all of them.
