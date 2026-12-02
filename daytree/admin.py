@@ -30,8 +30,7 @@ def ics_urls(path=None):
 
 @bp.post("/sync")
 def sync_now():
-    sync.reset_timer()
-    sync.start_in_background()
+    sync.request()
     return redirect(url_for("admin.settings_page"))
 
 
@@ -44,8 +43,8 @@ def _render_settings(**extra):
     local, pub = ics_urls()
     tokens = [{k: v for k, v in t.items() if k != "hash"} for t in settings["api_tokens"]]
     return render_template(
-        "settings.html", s=display.view(), state=status.summary(), running=sync.lock.locked(),
-        next_run=datetime.fromtimestamp(sync.next_due).strftime("%H:%M") if sync.next_due else None,
+        "settings.html", s=display.view(), state=status.summary(), running=sync.running(),
+        next_run=datetime.fromtimestamp(sync.next_due_at()).strftime("%H:%M") if sync.next_due_at() else None,
         intervals=[(m, hours(m)) for m in range(_interval.low, _interval.high + 1, _interval.step)],
         timezones=sorted(z for z in available_timezones() if z.startswith(TIMEZONE_REGIONS)),
         default_timezone=DEFAULT_TZ or "UTC", fonts=display.FONTS, version=VERSION,
@@ -115,10 +114,11 @@ def settings_save():
     if new_token:
         calendars.renew_tokens()
         flash(_("New token generated. Update the ICS URL in your calendar apps."), "ok")
-    sync.reset_timer()
     flash(_("Settings saved."), "ok")
     if request.form.get("sync_now"):
-        sync.start_in_background()
+        sync.request()
+    else:
+        sync.restart_interval()
     return _back()
 
 
@@ -413,7 +413,7 @@ def settings_restore():
     backup.restore(content)
     auth.close_other_sessions()
     weather.clear()
-    sync.reset_timer()
+    sync.restart_interval()
     tunnel.restart.set()
     flash(_("Backup restored."), "ok")
     return redirect(url_for("admin.settings_page", updated=1))

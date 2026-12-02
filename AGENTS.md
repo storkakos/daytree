@@ -68,7 +68,7 @@ Descriptions of what a module does are in its docstring and the code. This table
 | `daytree/weather.py` | **The Weather's cache, its 30-minute expiry, geocoding and forecast** (Open-Meteo). The current time is passed in (`now`) and the network through `fetch`. The failure rule: a failed lookup before any data means no weather (`current()` returns None), a later failure keeps the last data and tries again next time. `clear()` after a new address, unit or restore. The weather route only maps HTTP and words the conditions. No Flask. |
 | `daytree/background.py` | **The Background photo's cache, the stored photos file** (`/data/background.json`; `core.py` only defines its location), **when a new photo is fetched and the manual refresh** (`refresh()`). The current time is passed in (`now`) and the network through `fetch`. Nothing is read at import; the file is read on first use. A failed lookup keeps the current photo, or none before the first. The background routes only map HTTP. No Flask. |
 | `daytree/network.py` | The network adapter for homepage lookups (Weather and Background photo): `get_json()` with a short timeout; callers fail quietly on any error. Tests pass a fake callable as `fetch`. Subscribed calendar fetches and notifications keep their own code. No Flask. |
-| `daytree/sync.py` | Hands fetched events to `calendars.save()`; never touches stored-event files; records a Subscribed calendar's fetch result through `status.record_calendar()`. |
+| `daytree/sync.py` | Hands fetched events to `calendars.save()`; never touches stored-event files; records a Subscribed calendar's fetch result through `status.record_calendar()`. **Owns the Sync timing:** `request()` (restarts the interval and starts a Sync unless one runs), `running()`, `next_due_at()`, `due(now)` and `restart_interval()`; the scheduler thread only loops around `tick(now)`. Other code asks these instead of reading the lock or the next-due time. The exporter is reached through `run_sync(run=…, timeout=…)` (defaults `subprocess.run`, 600 s) so tests pass a fake. |
 | `daytree/api.py` | Routes only map HTTP to `calendars.combined_feed_text()` and `calendars.feed_text()`. |
 | `daytree/auth.py` | Access control. Every route goes into the access table in `tests/test_access.py`. |
 | `daytree/core.py` | Paths, key and encrypted files. No Flask. |
@@ -176,7 +176,8 @@ changing something they cover, and add a record there after a real-app check.
 2. **Outlook/Google refresh interval**: subscribing works in both, confirmed by the owner. The refresh interval
    is believed to be hours and not controllable from the server; this was not measured. A subscription
    shows all events in one calendar color. The owner decided against one ICS per label.
-3. Scheduler timing and the exporter timeout path have no automated test.
+3. The scheduler thread's real sleeps (3 s start delay, 10 s rounds) have no automated test; the due decision and the
+   exporter timeout path are tested through the Sync module.
 4. **Browsers**: there is no automated browser test. The homepage has been tested in current headless Chromium, and
    by the owner on their screens. Chromium 56 itself was not run here.
 
